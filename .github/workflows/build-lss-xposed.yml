@@ -38,7 +38,20 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - uses: android-actions/setup-android@v3
+      # Do NOT use android-actions/setup-android@v3 here: it runs
+      # `sdkmanager tools`, and that package no longer exists in the current SDK
+      # repository, so the action dies with "Failed to find package 'tools'"
+      # (see run 45084298709). The ubuntu runner already ships an SDK with
+      # cmdline-tools, so locate it instead of hardcoding the versioned dir.
+      - name: Install Android SDK platform 34
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SDKMGR="$(find "$SDK/cmdline-tools" -name sdkmanager -type f | head -1)"
+          echo "using $SDKMGR"
+          yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+          "$SDKMGR" "platforms;android-34" "build-tools;34.0.0" | tail -2
 
       # Guard the stitcher math before spending runner minutes on the APK:
       # these are the same thresholds FrameStitcher.java implements.
