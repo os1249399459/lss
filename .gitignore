@@ -1,0 +1,23 @@
+# Gradle / Android
+.gradle/
+build/
+local.properties
+*.apk
+*.aar
+*.iml
+.cxx/
+.externalNativeBuild/
+
+# Python
+__pycache__/
+*.pyc
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+
+# harness metadata (not part of the deliverable)
+.deepseek-harness/

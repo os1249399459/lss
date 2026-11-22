@@ -1,0 +1,59 @@
+name: build-lss-xposed
+
+# Builds the LSPosed module on GitHub's runners so no local Android SDK is needed.
+# Artifact: an APK, downloadable from the run page (Actions -> run -> Artifacts).
+
+on:
+  push:
+    paths:
+      - 'lss-xposed/**'
+      - 'tools/stitchsim/**'
+      - '.github/workflows/build-lss-xposed.yml'
+  pull_request:
+    paths:
+      - 'lss-xposed/**'
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: lss-xposed
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # AGP 8.5 requires JDK 17. Pin it instead of trusting the runner image.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # This action installs Gradle itself (no wrapper needed in lss-xposed)
+      # and caches ~/.gradle between runs.
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - uses: android-actions/setup-android@v3
+
+      # Guard the stitcher math before spending runner minutes on the APK:
+      # these are the same thresholds FrameStitcher.java implements.
+      - name: Verify stitcher math
+        working-directory: tools/stitchsim
+        run: |
+          python3 -m pip install --quiet numpy pillow
+          python3 stitchcheck.py --selftest
+
+      - name: Assemble debug APK
+        run: gradle --no-daemon --stacktrace assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lss-xposed-debug
+          path: lss-xposed/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14

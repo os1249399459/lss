@@ -1,0 +1,20 @@
+// Standalone module: this directory is its own Gradle root, so `gradle assembleDebug`
+// here does not touch the Stitch app.
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        // The Xposed API is not on Maven Central.
+        maven { url 'https://api.xposed.info/' }
+    }
+}
+
+rootProject.name = "lss-xposed"
