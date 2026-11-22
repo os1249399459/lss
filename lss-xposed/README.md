@@ -31,6 +31,16 @@ If the job fails at dependency resolution on
 `de.robv.android.xposed:api:82`, the `api.xposed.info` Maven repo is down (it is a
 single hobby server); retry later rather than editing the coordinates.
 
+**Confirmed green** on run 45084412408: all steps passed, artifact is 18 605 bytes.
+`classes2.dex` holds `Config`, `FrameStitcher`, `LssModule`; `de/robv/android/xposed/*`
+appears only as referenced class names, never as definitions — i.e. `compileOnly`
+behaved correctly and LSPosed will not hit a duplicate-class error.
+
+One trap already paid for: do **not** add `android-actions/setup-android@v3`. It runs
+`sdkmanager tools`, a package that has been removed from the SDK repository, so the
+job dies inside the action before compiling anything (run 45084298709). The workflow
+now locates the runner's own `sdkmanager` and installs just platform 34 + build-tools.
+
 ### Locally
 
 ```bash

@@ -64,7 +64,12 @@ discriminator (22.09 vs 0.00 for a true match). See
 
 ## Status
 
-- `lss-xposed` compiles only on CI so far — no local JDK/SDK was available.
+- `lss-xposed` **builds green on CI** (run 45084412408, all steps passed) and the
+  artifact is a real 18 KB APK: `classes2.dex` contains `Config`,
+  `FrameStitcher`, `LssModule`; the Xposed API classes are referenced but **not
+  bundled** (`compileOnly` worked), which is what LSPosed requires.
+- Not yet tested on a device: no `adb logcat -s LSS` confirmation of the hooks
+  firing, and `FrameStitcher` has never been run against real frames.
 - `FrameStitcher` is validated against synthetic ground truth (mean abs error 0.0
   over a 7-frame 1080×9600 stitch), but is **not yet wired into SystemUI**; that
   is a source patch, not a hook.
