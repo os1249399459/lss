@@ -23,6 +23,18 @@ android {
         }
     }
 
+    // Debug APK filename carries version + code so downloaded artifacts are
+    // self-describing: longshot-v1.0.0-1-debug.apk
+    android.applicationVariants.all {
+        val v = versionName
+        val c = versionCode
+        outputs.all {
+            if (this is com.android.build.gradle.internal.api.ApkVariantOutputImpl) {
+                outputFileName = "longshot-v$v-$c-$name.apk"
+            }
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
