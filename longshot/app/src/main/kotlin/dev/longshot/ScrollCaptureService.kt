@@ -2,6 +2,7 @@ package dev.longshot
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.os.Handler
@@ -31,10 +32,24 @@ class ScrollCaptureService : AccessibilityService() {
     private lateinit var workThread: HandlerThread
     private lateinit var workHandler: Handler
 
+    @Volatile
+    private var cancelled = false
+
     override fun onCreate() {
         super.onCreate()
         workThread = HandlerThread("capture-work").also { it.start() }
         workHandler = Handler(workThread.looper)
+        CaptureNotifier.ensureChannel(this)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_CANCEL) {
+            cancelled = true
+            CaptureNotifier.clear(this)
+            toast(R.string.capture_cancelled)
+            stopSelf()
+        }
+        return START_NOT_STICKY
     }
 
     override fun onServiceConnected() {
@@ -126,21 +141,32 @@ class ScrollCaptureService : AccessibilityService() {
             statusBarPx = systemDimen("status_bar_height"),
             navBarPx = systemDimen("navigation_bar_height")
         )
+        cancelled = false
+        var framesDone = 0
 
         fun finish() {
             workHandler.post {
-                val stitched = stitcher.stitch()
+                val stitched = if (cancelled) null else stitcher.stitch()
                 stitcher.recycle()
-                mainHandler.post { onResult(stitched) }
+                mainHandler.post {
+                    CaptureNotifier.clear(this)
+                    onResult(stitched)
+                }
             }
         }
 
         fun step(framesLeft: Int) {
+            if (cancelled) { finish(); return }
+            mainHandler.post { CaptureNotifier.progress(this, framesDone + 1, maxFrames) }
             takeShotWithRetry(RETRY_ATTEMPTS) { frame ->
+                if (cancelled) { finish(); return@takeShotWithRetry }
                 if (frame == null) {
                     Log.w(TAG, "captureScrolling: capture failed")
                     if (stitcher.frameCount == 0) {
-                        mainHandler.post { onResult(null) }
+                        mainHandler.post {
+                            CaptureNotifier.clear(this)
+                            onResult(null)
+                        }
                     } else {
                         finish()
                     }
@@ -148,6 +174,7 @@ class ScrollCaptureService : AccessibilityService() {
                 }
                 val added = stitcher.offer(frame)
                 frame.recycle()
+                framesDone++
                 if (!added || framesLeft <= 1 || stitcher.isFull) {
                     // !added means the screen did not move — we are at the
                     // bottom, or this view does not scroll.
@@ -247,16 +274,17 @@ class ScrollCaptureService : AccessibilityService() {
      */
     fun captureScrollingAndSave(delayMs: Long, maxFrames: Int = 30) {
         mainHandler.postDelayed({
-            toast(R.string.capturing)
             captureScrolling(maxFrames = maxFrames) { bmp ->
                 if (bmp == null) {
-                    toast(R.string.capture_failed)
+                    CaptureNotifier.failed(this, getString(R.string.capture_failed))
                 } else {
-                    val name = GallerySaver.save(this, bmp)
+                    val uri = GallerySaver.save(this, bmp)
+                    val name = uri?.lastPathSegment
                     toast(
-                        if (name != null) getString(R.string.saved_as, name)
+                        if (uri != null) getString(R.string.saved_as, name)
                         else getString(R.string.save_failed)
                     )
+                    CaptureNotifier.done(this, bmp.width, bmp.height, uri)
                     bmp.recycle()
                 }
             }
@@ -273,6 +301,8 @@ class ScrollCaptureService : AccessibilityService() {
 
         val isRunning: Boolean
             get() = instance != null
+
+        const val ACTION_CANCEL = "dev.longshot.CANCEL"
 
         private const val TAG = "ScrollCapture"
         private const val RETRY_ATTEMPTS = 3

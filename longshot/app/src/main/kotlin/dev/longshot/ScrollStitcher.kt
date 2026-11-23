@@ -159,7 +159,9 @@ class ScrollStitcher(
     fun stitch(): Bitmap? {
         if (strips.isEmpty()) return null
         val height = min(stitchedHeight, MAX_HEIGHT)
-        val result = Bitmap.createBitmap(targetW, height, Bitmap.Config.RGB_565)
+        // ARGB_8888 keeps text crisp; RGB_565 caused visible colour banding on
+        // grey UI text. The extra memory is fine for a single export bitmap.
+        val result = Bitmap.createBitmap(targetW, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
         var y = 0
         for (strip in strips) {
@@ -177,7 +179,7 @@ class ScrollStitcher(
     }
 
     private fun crop(src: Bitmap, top: Int, height: Int): Bitmap {
-        val out = Bitmap.createBitmap(targetW, height, Bitmap.Config.RGB_565)
+        val out = Bitmap.createBitmap(targetW, height, Bitmap.Config.ARGB_8888)
         Canvas(out).drawBitmap(src, 0f, -top.toFloat(), null)
         return out
     }

@@ -11,9 +11,10 @@
     <string name="status_off">Service is off — enable it in accessibility settings</string>
     <string name="capturing">Capturing…</string>
     <string name="capture_failed">Capture failed</string>
+    <string name="capture_cancelled">Capture cancelled</string>
     <string name="action_delayed">Capture other app in 5s</string>
     <string name="delayed_hint">Switch to the target app now — capturing in %1$d s</string>
-    <string name="saved_as">Saved %1$s</string>
+    <string name="saved_as">Saved to Pictures/LongShot (%1$s)</string>
     <string name="action_save">Save to gallery</string>
     <string name="no_result">Nothing to save yet</string>
     <string name="saved">Saved to Pictures/LongShot</string>

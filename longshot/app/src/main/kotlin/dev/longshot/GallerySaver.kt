@@ -6,12 +6,11 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
 
-/** Saves a bitmap to Pictures/LongShot. Returns the display name, or null on failure. */
+/** Saves a bitmap to Pictures/LongShot. Returns the content URI, or null on failure. */
 object GallerySaver {
-    fun save(context: Context, bmp: Bitmap): String? {
-        val name = "longshot_${System.currentTimeMillis()}.png"
+    fun save(context: Context, bmp: Bitmap): Uri? {
         val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.DISPLAY_NAME, "longshot_${System.currentTimeMillis()}.png")
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
             put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/LongShot")
         }
@@ -27,9 +26,13 @@ object GallerySaver {
             return null
         }
         try {
-            if (!bmp.compress(Bitmap.CompressFormat.PNG, 100, out)) return null
-            return name
+            if (!bmp.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                context.contentResolver.delete(uri, null, null)
+                return null
+            }
+            return uri
         } catch (e: Exception) {
+            context.contentResolver.delete(uri, null, null)
             return null
         } finally {
             try { out.close() } catch (_: Exception) {}

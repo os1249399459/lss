@@ -2,14 +2,11 @@ package dev.longshot
 
 import android.content.Intent
 import android.graphics.Bitmap
-import android.net.Uri
 import android.os.Bundle
-import android.provider.MediaStore
 import android.provider.Settings
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import dev.longshot.databinding.ActivityMainBinding
-import java.io.OutputStream
 
 /**
  * Small harness around [ScrollCaptureService]. Derived from the MIT reference
@@ -56,6 +53,17 @@ class MainActivity : AppCompatActivity() {
             val bmp = result ?: return@setOnClickListener toast(R.string.no_result)
             save(bmp)
         }
+
+        askNotificationPermission()
+    }
+
+    private fun askNotificationPermission() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
     }
 
     private fun withService(use: (ScrollCaptureService) -> Unit) {
@@ -72,23 +80,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun save(bmp: Bitmap) {
-        val values = android.content.ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "longshot_${System.currentTimeMillis()}.png")
-            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/LongShot")
-        }
-        val uri: Uri? = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-        if (uri == null) return toast(R.string.save_failed)
-        var out: OutputStream? = null
-        try {
-            out = contentResolver.openOutputStream(uri)
-            if (out == null) return toast(R.string.save_failed)
-            if (!bmp.compress(Bitmap.CompressFormat.PNG, 100, out)) return toast(R.string.save_failed)
+        val uri = GallerySaver.save(this, bmp)
+        if (uri != null) {
             toast(R.string.saved)
-        } catch (e: Exception) {
+            CaptureNotifier.done(this, bmp.width, bmp.height, uri)
+        } else {
             toast(R.string.save_failed)
-        } finally {
-            out?.close()
         }
     }
 
