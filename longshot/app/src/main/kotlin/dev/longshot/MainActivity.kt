@@ -45,6 +45,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // Leave the app within 5 s; the service then captures the foreground
+        // content and saves it to the gallery, reporting via Toast.
+        binding.delayedButton.setOnClickListener {
+            withService { it.captureScrollingAndSave(DELAY_MS, MAX_FRAMES) }
+            toast(getString(R.string.delayed_hint, DELAY_MS / 1000))
+        }
+
         binding.saveButton.setOnClickListener {
             val bmp = result ?: return@setOnClickListener toast(R.string.no_result)
             save(bmp)
@@ -103,5 +110,6 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val MAX_FRAMES = 30
+        private const val DELAY_MS = 5000L
     }
 }

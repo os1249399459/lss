@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">LongShot</string>
+    <string name="tile_label">LongShot</string>
 
     <string name="action_enable">Open accessibility settings</string>
     <string name="action_single">Capture one frame</string>
@@ -10,6 +11,9 @@
     <string name="status_off">Service is off — enable it in accessibility settings</string>
     <string name="capturing">Capturing…</string>
     <string name="capture_failed">Capture failed</string>
+    <string name="action_delayed">Capture other app in 5s</string>
+    <string name="delayed_hint">Switch to the target app now — capturing in %1$d s</string>
+    <string name="saved_as">Saved %1$s</string>
     <string name="action_save">Save to gallery</string>
     <string name="no_result">Nothing to save yet</string>
     <string name="saved">Saved to Pictures/LongShot</string>

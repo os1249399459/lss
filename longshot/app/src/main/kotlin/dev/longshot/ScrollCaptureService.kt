@@ -10,6 +10,7 @@ import android.os.Looper
 import android.util.Log
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
+import android.widget.Toast
 
 /**
  * Screen capture built on the accessibility APIs instead of MediaProjection.
@@ -237,6 +238,33 @@ class ScrollCaptureService : AccessibilityService() {
         val id = res.getIdentifier(name, "dimen", "android")
         return if (id > 0) res.getDimensionPixelSize(id) else 0
     }
+
+    /**
+     * Fires a scrolling capture after [delayMs], saving the result straight to
+     * the gallery. The delay is the point: it lets the user leave this app and
+     * land on the content they actually want to capture. A Toast reports the
+     * outcome so there is no need to come back to the UI.
+     */
+    fun captureScrollingAndSave(delayMs: Long, maxFrames: Int = 30) {
+        mainHandler.postDelayed({
+            toast(R.string.capturing)
+            captureScrolling(maxFrames = maxFrames) { bmp ->
+                if (bmp == null) {
+                    toast(R.string.capture_failed)
+                } else {
+                    val name = GallerySaver.save(this, bmp)
+                    toast(
+                        if (name != null) getString(R.string.saved_as, name)
+                        else getString(R.string.save_failed)
+                    )
+                    bmp.recycle()
+                }
+            }
+        }, delayMs)
+    }
+
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    private fun toast(resId: Int) = Toast.makeText(this, resId, Toast.LENGTH_LONG).show()
 
     companion object {
         @Volatile
