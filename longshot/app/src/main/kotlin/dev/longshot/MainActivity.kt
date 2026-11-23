@@ -23,8 +23,13 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.demoText.text = buildString {
-            for (i in 1..60) appendLine("Line %02d — scrollable demo content".format(i))
+        binding.moreButton.setOnClickListener {
+            val open = binding.advancedPanel.visibility != android.view.View.VISIBLE
+            binding.advancedPanel.visibility =
+                if (open) android.view.View.VISIBLE else android.view.View.GONE
+            binding.moreButton.setText(
+                if (open) R.string.less_options else R.string.more_options
+            )
         }
 
         binding.enableButton.setOnClickListener {
@@ -76,6 +81,8 @@ class MainActivity : AppCompatActivity() {
         result?.recycle()
         result = bmp
         binding.preview.setImageBitmap(bmp)
+        binding.resultInfo.text = getString(R.string.result_info, bmp.width, bmp.height)
+        binding.resultCard.visibility = android.view.View.VISIBLE
         toast("$what: ${bmp.width}×${bmp.height}")
     }
 
@@ -94,8 +101,15 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        binding.status.setText(
-            if (ScrollCaptureService.isRunning) R.string.status_on else R.string.status_off
+        updateStatus()
+    }
+
+    private fun updateStatus() {
+        val on = ScrollCaptureService.isRunning
+        binding.status.setText(if (on) R.string.status_on else R.string.status_off)
+        binding.status.setCompoundDrawablesWithIntrinsicBounds(
+            if (on) android.R.drawable.ic_dialog_info else android.R.drawable.ic_dialog_alert,
+            0, 0, 0
         )
     }
 

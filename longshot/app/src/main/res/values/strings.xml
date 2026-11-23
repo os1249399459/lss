@@ -7,8 +7,13 @@
     <string name="action_single">Capture one frame</string>
     <string name="action_scrolling">Capture scrolling (stitched)</string>
 
-    <string name="status_on">Service is enabled</string>
-    <string name="status_off">Service is off — enable it in accessibility settings</string>
+    <string name="status_on">Ready to capture</string>
+    <string name="status_off">LongShot is off</string>
+    <string name="status_hint">Enable it in accessibility settings, then capture from any app with the button below or the Quick Settings tile.</string>
+    <string name="delay_prompt">Tap, switch to the target app within 5 s</string>
+    <string name="more_options">More options</string>
+    <string name="less_options">Fewer options</string>
+    <string name="result_info">Captured: %1$d × %2$d</string>
     <string name="capturing">Capturing…</string>
     <string name="capture_failed">Capture failed</string>
     <string name="capture_cancelled">Capture cancelled</string>
