@@ -16,10 +16,26 @@ android {
         versionName = "1.0.0"
     }
 
+    signingConfigs {
+        // Stable key checked into the repo so every CI run produces an APK
+        // signed by the SAME key — otherwise Android refuses to upgrade an
+        // installed build ("app not installed" / Play Protect blocks update).
+        create("longshot") {
+            storeFile = file("longshot-debug.p12")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+            storeType = "PKCS12"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("longshot")
+        }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("longshot")
         }
     }
 
