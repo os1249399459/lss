@@ -2,9 +2,11 @@
 
 MIT-derived port of [garregusev/android-scroll-capture](https://github.com/garregusev/android-scroll-capture):
 `AccessibilityService.takeScreenshot()` + a two-stroke `dispatchGesture()` swipe,
-stitched by per-row luma matching. No MediaProjection consent dialog, no system
-notification, and **no SystemUI tiles** — which is exactly why it cannot produce
-the duplicated-tile corruption that broke the stock screenshot flow.
+stitched by per-row luma matching. No MediaProjection consent dialog and **no
+SystemUI screenshot tiles** — which is exactly why it cannot produce the
+duplicated-tile corruption that broke the stock screenshot flow. (It does post
+its own progress/result notification; a Quick Settings *trigger* tile was added
+later. Neither is a SystemUI capture tile.)
 
 Upstream: Copyright (c) 2026 Igor (@garregusev), MIT. Full text in
 [LICENSE-UPSTREAM-MIT](LICENSE-UPSTREAM-MIT); upstream README in
@@ -17,20 +19,35 @@ Locally: `cd longshot && ./gradlew assembleDebug` (JDK 17 + SDK 36).
 
 ## Install & use
 
-1. `adb install -r app-debug.apk` (or open the artifact on the phone).
-2. Open LongShot → **Open accessibility settings** → enable LongShot.
-3. Go to the app/content you want, pull down the notification shade, tap
-   *Capture scrolling* via a shortcut, or keep LongShot in the foreground — the
-   service screenshots **whatever is currently on screen**, including other apps.
-4. Results are previewed in the app; press **Save to gallery** → `Pictures/LongShot`.
+1. Install `longshot-v1.0.0-1-debug.apk`. Sideloaded accessibility services on
+   Android 13+ need **Settings → App info → LongShot → Allow restricted settings**
+   before the toggle is enabled.
+2. Open LongShot → **Open accessibility settings** → enable LongShot. Also allow
+   **Notifications** when prompted (progress + one-tap open rely on it).
+3. Capture **another app** using one of the two external triggers — do **not** use
+   the two in-app buttons, because `takeScreenshot()` grabs whatever is in the
+   foreground, which would be LongShot itself:
+   - **Capture other app in 5s**: tap it, switch to the target app within 5 s.
+   - **Quick Settings tile *LongShot***: go to the target app, pull down the
+     shade, tap the tile (1.2 s delay), the panel collapses back to that app.
+4. The capture auto-saves to `Pictures/LongShot` and reports via Toast +
+   notification. Tap the completion notification to open the PNG. A progress
+   notification shows `Frame X/Y` with a **Cancel** action during the ~20 s run.
+
+For manual inspection only, **Capture one frame** / **Capture scrolling (stitched)**
+preview inside the app and save via **Save to gallery**.
 
 ## What changed from upstream
 
 - Package `dev.garregusev.scrollcapture` → `dev.longshot`, app name → LongShot.
-- `MainActivity`: added **Save to gallery** (MediaStore) and raised
-  `MAX_FRAMES` 8 → 30, since the reported failures stopped at ~3 screens.
-- Nothing else in the two MIT source files was modified: the static detection,
-  ambiguity rejection and two-stroke scroll gesture are intact.
+- `MainActivity`: added **Save to gallery** (MediaStore), a 5 s delayed trigger,
+  and raised `MAX_FRAMES` 8 → 30, since the reported failures stopped at ~3 screens.
+- Added `CaptureTileService` (QS tile), `GallerySaver` (auto-save), and
+  `CaptureNotifier` (progress / cancel / one-tap open). Both MIT source files
+  (`ScrollCaptureService`, `ScrollStitcher`) keep the original matching algorithm;
+  the added logic only wraps capture with delay, save and notification.
+- Both debug and release are signed with a checked-in PKCS12 key so every CI
+  artifact upgrades cleanly instead of being blocked by Play Protect.
 
 ## Known limits
 
