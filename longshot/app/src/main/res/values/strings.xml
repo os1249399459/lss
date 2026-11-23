@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LongShot</string>
+
+    <string name="action_enable">Open accessibility settings</string>
+    <string name="action_single">Capture one frame</string>
+    <string name="action_scrolling">Capture scrolling (stitched)</string>
+
+    <string name="status_on">Service is enabled</string>
+    <string name="status_off">Service is off — enable it in accessibility settings</string>
+    <string name="capturing">Capturing…</string>
+    <string name="capture_failed">Capture failed</string>
+    <string name="action_save">Save to gallery</string>
+    <string name="no_result">Nothing to save yet</string>
+    <string name="saved">Saved to Pictures/LongShot</string>
+    <string name="save_failed">Save failed</string>
+    <string name="preview_desc">Captured image</string>
+
+    <string name="accessibility_service_summary">Takes screenshots and scrolls on your command</string>
+    <string name="accessibility_service_description">Captures the screen and, for scrolling captures, scrolls it between frames. The service receives no accessibility events and cannot read screen content.</string>
+</resources>

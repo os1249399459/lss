@@ -1,0 +1,256 @@
+package dev.longshot
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Bitmap
+import android.graphics.Path
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.util.Log
+import android.view.Display
+import android.view.accessibility.AccessibilityEvent
+
+/**
+ * Screen capture built on the accessibility APIs instead of MediaProjection.
+ *
+ * Why not MediaProjection: it shows a system consent dialog for *every*
+ * projection session on Android 14+, requires a persistent foreground-service
+ * notification, and cannot scroll the screen — so Samsung-style "long
+ * screenshots" are impossible with it. The accessibility route trades that
+ * for a one-time toggle in system settings.
+ *
+ * The service is deliberately blind: no accessibilityEventTypes and no
+ * canRetrieveWindowContent in its config, so it never receives events and
+ * cannot read window content. See res/xml/accessibility_service_config.xml.
+ */
+class ScrollCaptureService : AccessibilityService() {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private lateinit var workThread: HandlerThread
+    private lateinit var workHandler: Handler
+
+    override fun onCreate() {
+        super.onCreate()
+        workThread = HandlerThread("capture-work").also { it.start() }
+        workHandler = Handler(workThread.looper)
+    }
+
+    override fun onServiceConnected() {
+        instance = this
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+
+    override fun onInterrupt() = Unit
+
+    override fun onDestroy() {
+        instance = null
+        workThread.quitSafely()
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------------ one shot
+
+    /**
+     * Takes a single screenshot. [onResult] is delivered on the main thread;
+     * the caller owns the bitmap and must recycle it.
+     */
+    fun captureOnce(onResult: (Bitmap?) -> Unit) {
+        takeShotWithRetry(RETRY_ATTEMPTS) { bmp ->
+            mainHandler.post { onResult(bmp) }
+        }
+    }
+
+    /**
+     * Raw single capture. The result arrives as a hardware buffer that must be
+     * copied into a software bitmap and closed, or it leaks graphics memory.
+     * [onResult] runs on the work thread.
+     */
+    private fun takeShot(onResult: (Bitmap?) -> Unit) {
+        takeScreenshot(
+            Display.DEFAULT_DISPLAY,
+            { r -> workHandler.post(r) },
+            object : TakeScreenshotCallback {
+                override fun onSuccess(screenshot: ScreenshotResult) {
+                    val hw = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
+                    val bmp = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                    hw?.recycle()
+                    screenshot.hardwareBuffer.close()
+                    onResult(bmp)
+                }
+
+                override fun onFailure(errorCode: Int) {
+                    Log.w(TAG, "takeScreenshot failed: errorCode=$errorCode")
+                    onResult(null)
+                }
+            }
+        )
+    }
+
+    /**
+     * The first capture after the service binds can fail with a transient
+     * internal error — reproducible on emulators right after a rebind — so a
+     * single attempt is not trustworthy. Retry a couple of times before
+     * reporting failure.
+     */
+    private fun takeShotWithRetry(attemptsLeft: Int, onResult: (Bitmap?) -> Unit) {
+        takeShot { frame ->
+            if (frame != null || attemptsLeft <= 1) {
+                onResult(frame)
+            } else {
+                mainHandler.postDelayed({ takeShotWithRetry(attemptsLeft - 1, onResult) }, RETRY_DELAY_MS)
+            }
+        }
+    }
+
+    // -------------------------------------------------------- scrolling shot
+
+    /**
+     * Captures the screen, scrolls, captures again, and repeats until either
+     * [maxFrames] is reached or the content stops producing anything new
+     * (bottom of the list, or a screen that does not scroll at all).
+     *
+     * The frames are stitched by [ScrollStitcher], which finds the overlap
+     * between consecutive frames rather than trusting the scroll distance —
+     * injected gestures do not move content by a predictable amount.
+     *
+     * [onResult] is delivered on the main thread with the stitched bitmap, or
+     * null if not even the first frame could be captured.
+     */
+    fun captureScrolling(maxFrames: Int = 8, onResult: (Bitmap?) -> Unit) {
+        val dm = resources.displayMetrics
+        val stitcher = ScrollStitcher(
+            screenWidth = dm.widthPixels,
+            statusBarPx = systemDimen("status_bar_height"),
+            navBarPx = systemDimen("navigation_bar_height")
+        )
+
+        fun finish() {
+            workHandler.post {
+                val stitched = stitcher.stitch()
+                stitcher.recycle()
+                mainHandler.post { onResult(stitched) }
+            }
+        }
+
+        fun step(framesLeft: Int) {
+            takeShotWithRetry(RETRY_ATTEMPTS) { frame ->
+                if (frame == null) {
+                    Log.w(TAG, "captureScrolling: capture failed")
+                    if (stitcher.frameCount == 0) {
+                        mainHandler.post { onResult(null) }
+                    } else {
+                        finish()
+                    }
+                    return@takeShotWithRetry
+                }
+                val added = stitcher.offer(frame)
+                frame.recycle()
+                if (!added || framesLeft <= 1 || stitcher.isFull) {
+                    // !added means the screen did not move — we are at the
+                    // bottom, or this view does not scroll.
+                    finish()
+                    return@takeShotWithRetry
+                }
+                mainHandler.post {
+                    scrollDown { scrolled ->
+                        if (!scrolled) {
+                            finish()
+                        } else {
+                            // Let the scroll settle before grabbing the next frame,
+                            // otherwise the capture catches mid-animation content.
+                            mainHandler.postDelayed({ step(framesLeft - 1) }, SETTLE_DELAY_MS)
+                        }
+                    }
+                }
+            }
+        }
+
+        step(maxFrames)
+    }
+
+    /**
+     * Scrolls the visible content down by injecting a swipe-up gesture.
+     *
+     * The non-obvious part is the second stroke. A plain swipe makes lists
+     * *fling*, and a fling keeps moving after the gesture ends — so the next
+     * screenshot lands on content that is still in motion and the stitcher
+     * cannot match it. Dispatching the move with `willContinue = true` and
+     * then continuing it with a zero-length "hold" stroke makes the finger
+     * stop on the screen before lifting, which cancels the fling and keeps the
+     * scrolled distance stable.
+     */
+    private fun scrollDown(onDone: (Boolean) -> Unit) {
+        val dm = resources.displayMetrics
+        val x = dm.widthPixels * 0.5f
+        val yStart = dm.heightPixels * 0.72f
+        val yEnd = dm.heightPixels * 0.30f
+
+        val movePath = Path().apply {
+            moveTo(x, yStart)
+            lineTo(x, yEnd)
+        }
+        val move = GestureDescription.StrokeDescription(movePath, 0, SCROLL_MOVE_MS, /* willContinue = */ true)
+
+        val dispatched = dispatchGesture(
+            GestureDescription.Builder().addStroke(move).build(),
+            object : GestureResultCallback() {
+                override fun onCompleted(g: GestureDescription?) {
+                    val holdPath = Path().apply {
+                        moveTo(x, yEnd)
+                        lineTo(x, yEnd)
+                    }
+                    val hold = move.continueStroke(holdPath, 0, SCROLL_HOLD_MS, /* willContinue = */ false)
+                    val ok = dispatchGesture(
+                        GestureDescription.Builder().addStroke(hold).build(),
+                        object : GestureResultCallback() {
+                            override fun onCompleted(g: GestureDescription?) = onDone(true)
+                            override fun onCancelled(g: GestureDescription?) {
+                                Log.w(TAG, "scroll: hold stroke cancelled")
+                                onDone(false)
+                            }
+                        },
+                        mainHandler
+                    )
+                    if (!ok) {
+                        Log.w(TAG, "scroll: hold stroke not dispatched")
+                        onDone(false)
+                    }
+                }
+
+                override fun onCancelled(g: GestureDescription?) {
+                    Log.w(TAG, "scroll: move stroke cancelled")
+                    onDone(false)
+                }
+            },
+            mainHandler
+        )
+        if (!dispatched) {
+            Log.w(TAG, "scroll: move stroke not dispatched")
+            onDone(false)
+        }
+    }
+
+    private fun systemDimen(name: String): Int {
+        val res = android.content.res.Resources.getSystem()
+        val id = res.getIdentifier(name, "dimen", "android")
+        return if (id > 0) res.getDimensionPixelSize(id) else 0
+    }
+
+    companion object {
+        @Volatile
+        var instance: ScrollCaptureService? = null
+            private set
+
+        val isRunning: Boolean
+            get() = instance != null
+
+        private const val TAG = "ScrollCapture"
+        private const val RETRY_ATTEMPTS = 3
+        private const val RETRY_DELAY_MS = 400L
+        private const val SETTLE_DELAY_MS = 550L
+        private const val SCROLL_MOVE_MS = 600L
+        private const val SCROLL_HOLD_MS = 150L
+    }
+}
