@@ -143,6 +143,10 @@ fun CropLineEditor(
                         change.consume()
                         accum += drag.y
                         val rows = (accum * fit.rowsPerPx).roundToInt()
+                        android.util.Log.d(
+                            "CropDrag",
+                            "top=$draggingTop accum=$accum rows=$rows start=$startTop/$startBottom",
+                        )
                         if (draggingTop) onTopChange(startTop + rows)
                         else onBottomChange(startBottom - rows)
                     }
