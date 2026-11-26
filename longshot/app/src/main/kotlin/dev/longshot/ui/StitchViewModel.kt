@@ -205,12 +205,22 @@ class StitchViewModel : ViewModel() {
     companion object {
         const val TAG = "StitchApp"
 
-        /** Gallery multiselect, capped by the caller before it reaches us. */
-        fun pickIntent(maxSelectable: Int = PostSession.MAX_SCREENS): Intent =
-            Intent(Intent.ACTION_PICK).apply {
+        /**
+         * Opens the system photo picker.
+         *
+         * `ACTION_PICK` is redirected to a photo-picker UI on modern Android, and
+         * that redirect does not reliably come back with a result: on this build
+         * the activity was simply closed (task CLOSE, numActivities=0) and the
+         * selection was lost. ACTION_OPEN_DOCUMENT with an explicit multi-select
+         * extra is a plain document contract, so it returns what the user picked.
+         */
+        fun pickIntent(): Intent =
+            Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
                 type = "image/*"
                 putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
             }
 
         /**
