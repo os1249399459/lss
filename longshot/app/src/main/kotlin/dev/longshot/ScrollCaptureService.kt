@@ -349,18 +349,24 @@ class ScrollCaptureService : AccessibilityService() {
         private const val MATCH_RETRIES = 3
         private const val MATCH_RETRY_DELAY_MS = 700L
 
-        /** Swipe start/end as a fraction of screen height; the delta is the scroll distance. */
-        private const val SCROLL_START_FRAC = 0.72f
-        private const val SCROLL_END_FRAC = 0.30f
+        /**
+         * Swipe anchors as fractions of screen height.
+         *
+         * These must stay clear of the bottom of the screen: apps like X keep a
+         * pinned reply box there, and a swipe that starts on it is consumed by
+         * the box instead of the list — the gesture reports success while the
+         * content does not move. 0.72 (the old value) landed exactly on that
+         * bar on a 2640px screen.
+         */
+        private const val SCROLL_START_FRAC = 0.55f
+        private const val SCROLL_END_FRAC = 0.20f
 
         /**
-         * Alternate anchor for a retried gesture. If the primary sweep is being
-         * swallowed — a focused reply box, a bottom sheet, a sticky footer
-         * intercepting the touch — a sweep that starts and ends higher up lands
-         * on plain list content. Retries alternate between the two so a single
-         * bad anchor cannot stall the whole capture.
+         * Alternate anchor for a retried gesture, higher up. Differs from the
+         * primary one so a swipe that is still swallowed (an overlay, a sheet,
+         * a focused input) does not stall the whole capture.
          */
-        private const val SCROLL_ALT_START_FRAC = 0.55f
-        private const val SCROLL_ALT_END_FRAC = 0.20f
+        private const val SCROLL_ALT_START_FRAC = 0.45f
+        private const val SCROLL_ALT_END_FRAC = 0.12f
     }
 }

@@ -505,28 +505,31 @@ class ScrollStitcher(
         (((argb shr 16) and 0xFF) * 77 + ((argb shr 8) and 0xFF) * 151 + (argb and 0xFF) * 28) shr 8
 
     /**
-     * How many bottom rows of [b] are identical to [a]'s after shifting by
-     * [shift] — i.e. a region that did not scroll.
+     * Height of a region pinned to the bottom, in content px.
+     *
+     * A pinned bar does not move, so it is identical at the SAME row index in
+     * both frames — not shifted. Comparing with the scroll shift applied finds
+     * nothing and was why the reply box kept being duplicated once per frame.
+     *
+     * The scan starts above the aligned overlap: everything below the shift
+     * amount is new content, and only the region that stays put can coincide.
      */
     private fun detectPinnedBottom(a: Bitmap, b: Bitmap, shift: Int): Int {
         if (shift <= 0) return 0
         val w = a.width
         val pa = IntArray(w * a.height).also { a.getPixels(it, 0, w, 0, 0, w, a.height) }
         val pb = IntArray(w * b.height).also { b.getPixels(it, 0, w, 0, 0, w, b.height) }
-        val limit = min(a.height - shift, b.height)
+        val limit = min(a.height, b.height)
         var same = 0
         var y = limit - 1
         while (y >= 0) {
-            val ia = (y + shift) * w
-            val ib = y * w
+            val row = y * w
             var diff = 0
-            for (x in 0 until w) diff += abs(luma(pa[ia + x]) - luma(pb[ib + x]))
+            for (x in 0 until w) diff += abs(luma(pa[row + x]) - luma(pb[row + x]))
             if (diff / w > PINNED_ROW_TOLERANCE) break
             same++
             y--
         }
-        // Same guard as detectPinnedTop: a run that reaches the top of the
-        // frame means the frames were identical, not that a bar is pinned.
         val cap = (limit * MAX_PINNED_TOP_FRACTION).toInt()
         return if (same >= MIN_PINNED_ROWS && same <= cap) same else 0
     }
