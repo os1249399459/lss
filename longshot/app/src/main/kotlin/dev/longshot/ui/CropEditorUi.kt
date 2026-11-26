@@ -162,6 +162,30 @@ fun CropLineEditor(
     }
 
     Text(
+        "MARKER-INSIDE-EDITOR  activeEdge=$activeEdge  allowed=$allowedEdges",
+        color = Color(0xFFFFEB3B),
+        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+    )
+    // The selector lives here, not in the caller: three attempts to render it from
+    // EditorScreen produced nothing on the device while everything inside this
+    // composable renders reliably. Keeping it here is the isolation result.
+    for (e in allowedEdges) {
+        val isActive = e == activeEdge
+        val label = if (e == CropEdge.Top) "Edit TOP line" else "Edit BOTTOM line"
+        val click = { onActiveEdgeChange(e) }
+        if (isActive) {
+            androidx.compose.material3.Button(
+                onClick = click,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("$label  (selected)") }
+        } else {
+            androidx.compose.material3.OutlinedButton(
+                onClick = click,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(label) }
+        }
+    }
+    Text(
         "keep ${bitmap.height - top - bottom} of ${bitmap.height} rows" +
             "  (top $top, bottom $bottom)",
         style = MaterialTheme.typography.bodySmall,
@@ -244,7 +268,7 @@ fun ScreenRow(
     canRemove: Boolean,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
-    onRemove: () -> Unit,
+    onRemove: (() -> Unit)?,
     onSelect: () -> Unit,
 ) {
     Card(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
@@ -268,7 +292,10 @@ fun ScreenRow(
             TextButton(onClick = onSelect) { Text("Crop") }
             TextButton(onClick = onMoveUp, enabled = index > 0) { Text("↑") }
             TextButton(onClick = onMoveDown, enabled = true) { Text("↓") }
-            TextButton(onClick = onRemove, enabled = canRemove) { Text("✕") }
+            // Hidden when null: P8.2 parks the delete flow.
+            if (onRemove != null) {
+                TextButton(onClick = onRemove, enabled = canRemove) { Text("✕") }
+            }
         }
     }
 }

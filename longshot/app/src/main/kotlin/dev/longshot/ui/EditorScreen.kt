@@ -4,16 +4,13 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -28,7 +25,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -73,6 +69,22 @@ fun EditorScreen(
         }
     }
 
+    // Blocking: a seam that cannot be trusted means the exported image is wrong,
+    // so the user is told before they can export, not by a coloured line inside a
+    // 5000 px preview.
+    state.seamError?.let { err ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { /* blocking by design: no dismiss */ },
+            title = { Text("Seam error") },
+            text = { Text(err.message) },
+            confirmButton = {
+                TextButton(onClick = { viewModel.dismissSeamError() }) {
+                    Text("Change screens")
+                }
+            },
+        )
+    }
+
     Scaffold(
         topBar = { TopAppBar(title = { Text("Edit long image") }) },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -105,13 +117,6 @@ fun EditorScreen(
             if (active >= 0) {
                 val s = state.screens.getOrNull(active)
                 if (s != null) {
-                    Card(Modifier.fillMaxWidth()) {
-                        Text(
-                            "Screen ${active + 1} — choose the line to drag",
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(8.dp),
-                        )
-                    }
                     // Which edges this screen may edit. The first screen's job is the
                     // top chrome (status bar, header); the last one's is the reply
                     // box. Offering both everywhere is what made "nearest line"
@@ -129,36 +134,6 @@ fun EditorScreen(
                     android.util.Log.i(
                         "EditorUi",
                         "active=$active allowed=$allowed edge=$edge",
-                    )
-                    // Plain single button per allowed edge, no Card and no weight:
-                    // the Card+weight(1f)+fillMaxHeight combination composed (proved
-                    // by the log) but measured to zero height inside this scrolling
-                    // column, so nothing was drawn. A plain Button always has an
-                    // intrinsic height.
-                    Box(Modifier.fillMaxWidth().height(56.dp)) {
-                      Row(Modifier.fillMaxSize()) {
-                        for (e in allowed) {
-                        val label = if (e == CropEdge.Top) "Edit TOP line" else "Edit BOTTOM line"
-                        val isActive = e == edge
-                        val onClick = { viewModel.setActiveEdge(e) }
-                        if (isActive) {
-                            Button(
-                                onClick = onClick,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) { Text("$label (selected)", maxLines = 1) }
-                        } else {
-                            OutlinedButton(
-                                onClick = onClick,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) { Text(label, maxLines = 1) }
-                        }
-                        }
-                      }
-                    }
-                    Text(
-                        "MARKER-BEFORE-CROP-EDITOR",
-                        color = Color.Red,
-                        fontWeight = FontWeight.Bold,
                     )
                     CropLineEditor(
                         bitmap = s.bitmap,
@@ -252,9 +227,10 @@ fun EditorScreen(
                     canRemove = state.canRemove && !s.removedForUi,
                     onMoveUp = { viewModel.move(i, (i - 1).coerceAtLeast(0)) },
                     onMoveDown = { viewModel.move(i, (i + 1).coerceAtMost(state.screens.lastIndex)) },
-                    onRemove = {
-                        if (s.removedForUi) viewModel.restore(i) else viewModel.remove(i)
-                    },
+                    // P8.2: the delete control is hidden for now. Removing a middle
+                    // screen changes two pairs at once and the state rules for that
+                    // are not settled; the capability stays in the view model.
+                    onRemove = null,
                     onSelect = { viewModel.selectScreen(i) },
                 )
             }

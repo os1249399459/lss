@@ -37,6 +37,11 @@ data class EditorState(
     val cropWarning: String? = null,
     /** Which boundary the next drag edits. */
     val activeEdge: CropEdge = CropEdge.Top,
+    /**
+     * Blocking seam failure. P8.2 replaces red seam lines with a dialog: the same
+     * information, delivered where it cannot be scrolled past.
+     */
+    val seamError: SeamError? = null,
 ) {
     val atCap: Boolean get() = screens.size >= PostSession.MAX_SCREENS
     val canRemove: Boolean get() = screens.count { !it.removedForUi } > 1
@@ -75,6 +80,10 @@ data class EditorState(
         }
 
     val exportBlocked: Boolean
+        get() = seamError != null || rejectedByPolicy
+
+    /** Content policy said no: export stays off regardless of anything else. */
+    val rejectedByPolicy: Boolean
         get() = policy?.results?.any {
             it.second is dev.longshot.core.policy.PolicyResult.Rejected
         } == true
@@ -225,6 +234,16 @@ class EditorViewModel : ViewModel() {
         _state.value = _state.value.copy(message = null, error = null, cropWarning = null)
     }
 
+    /**
+     * Dismisses the seam dialog so the user can change screens.
+     *
+     * Clears the error for THIS result only; the next recompute re-derives it, so a
+     * still-broken seam warns again rather than being silenced for the session.
+     */
+    fun dismissSeamError() {
+        _state.value = _state.value.copy(seamError = null)
+    }
+
     fun confirmCropWarning() {
         _state.value = _state.value.copy(cropWarning = null)
     }
@@ -269,6 +288,7 @@ class EditorViewModel : ViewModel() {
             result = result,
             policy = decision,
             cropWarning = warning,
+            seamError = SeamError.from(result),
         )
     }
 

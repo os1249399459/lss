@@ -10,7 +10,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
-import dev.longshot.GallerySaver
 import dev.longshot.ScrollCaptureService
 import dev.longshot.core.KeepRange
 import dev.longshot.core.PostSession
@@ -34,6 +33,26 @@ class StitchActivity : ComponentActivity() {
 
     /** URIs of the current selection (gallery pick), in pick order. */
     private val pickedUris = ArrayList<Uri>()
+
+    /** Bitmap produced by the last stitch, held until the SAF target is chosen. */
+    private var pendingExport: Bitmap? = null
+
+    private val exportLauncher =
+        registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { res ->
+            val bmp = pendingExport
+            pendingExport = null
+            val uri = res.data?.data
+            if (uri == null || bmp == null) {
+                Log.w(EditorViewModel.TAG, "export_cancelled")
+                return@registerForActivityResult
+            }
+            lifecycleScope.launch {
+                val ok = withContext(Dispatchers.IO) { writeTo(uri, bmp) }
+                Log.i(EditorViewModel.TAG, if (ok) "export_ok" else "export_failed")
+            }
+        }
 
     private val pickLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
@@ -175,11 +194,33 @@ class StitchActivity : ComponentActivity() {
         null
     }
 
+    /**
+     * Opens the system save dialog (SAF) with a Pictures/LongShot target name.
+     *
+     * SAF rather than a MediaStore insert because the acceptance rule is that the
+     * user picks the destination. No storage permission is needed either way, and
+     * the exported bitmap is the composed image only — the seam/grid overlays exist
+     * solely inside the Compose preview and never touch this buffer.
+     */
     private fun export(bmp: Bitmap) {
-        lifecycleScope.launch {
-            val uri = withContext(Dispatchers.IO) { GallerySaver.save(this@StitchActivity, bmp) }
-            Log.i(EditorViewModel.TAG, if (uri != null) "export_ok" else "export_failed")
+        pendingExport = bmp
+        val name = "longshot_${System.currentTimeMillis()}.png"
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/png"
+            putExtra(Intent.EXTRA_TITLE, name)
         }
+        exportLauncher.launch(intent)
+    }
+
+    /** Writes the composed PNG to a SAF URI. Returns true when the bytes landed. */
+    private fun writeTo(uri: Uri, bmp: Bitmap): Boolean = try {
+        contentResolver.openOutputStream(uri)?.use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        } ?: false
+    } catch (e: Exception) {
+        Log.w(EditorViewModel.TAG, "export_write_failed ${e.javaClass.simpleName}")
+        false
     }
 
     companion object {
