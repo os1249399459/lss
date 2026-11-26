@@ -40,6 +40,8 @@ import dev.longshot.core.PostSession
 @Composable
 fun EditorScreen(
     viewModel: EditorViewModel,
+    onPick: () -> Unit,
+    onCapture: () -> Unit,
     onExport: (Bitmap) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -84,6 +86,15 @@ fun EditorScreen(
                     " · tap Crop to trim a screen's top or bottom",
                 style = MaterialTheme.typography.bodySmall,
             )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onPick, enabled = !state.atCap && !state.busy) {
+                    Text("Pick screenshots")
+                }
+                OutlinedButton(onClick = onCapture, enabled = !state.atCap && !state.busy) {
+                    Text("Capture screen")
+                }
+            }
 
             // Crop editor for the selected screen, or the seam preview.
             val active = state.activeScreen

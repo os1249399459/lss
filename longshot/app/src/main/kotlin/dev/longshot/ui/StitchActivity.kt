@@ -51,6 +51,8 @@ class StitchActivity : ComponentActivity() {
         setContent {
             EditorScreen(
                 viewModel = viewModel,
+                onPick = { pickLauncher.launch(EditorViewModel.pickIntent()) },
+                onCapture = { captureAndStitch() },
                 onExport = { bmp -> export(bmp) },
             )
         }
