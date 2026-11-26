@@ -61,6 +61,8 @@ fun CropLineEditor(
         // lines off the image on every screen narrower than the box.
         val boxW = constraints.maxWidth.toFloat()
         val drawnH = boxW * bitmap.height / bitmap.width
+        // Rows per preview pixel. Held in a val so both the Canvas drawing and the
+        // drag math use exactly the same mapping.
         val rowsPerPx = bitmap.height / drawnH
         ComposeImage(
             bitmap = bitmap.asImageBitmap(),
@@ -90,28 +92,29 @@ fun CropLineEditor(
             drawLine(Color(0xFFFF5252), Offset(0f, botY), Offset(size.width, botY), strokeWidth = 4f)
         }
 
-        // Drag handles. Top half adjusts the top line, bottom half the bottom line.
+        // One drag surface for the whole image, deciding which line to move from
+        // the finger's starting position. Two half-height boxes (one per line) did
+        // not work: the halves are laid out over a letterboxed image, so a drag
+        // that started inside the image could land outside the layer that owns the
+        // line, and nothing moved.
         Box(
             Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.5f)
-                .align(Alignment.TopCenter)
-                .pointerInput(bitmap.height) {
-                    detectDragGestures { change, drag ->
+                .fillMaxSize()
+                .pointerInput(bitmap.height, top, bottom) {
+                    var draggingTop = false
+                    detectDragGestures(
+                        onDragStart = { start ->
+                            // Nearest line wins; ties go to the top line.
+                            val topY = top * rowsPerPx
+                            val botY = (bitmap.height - bottom) * rowsPerPx
+                            draggingTop = kotlin.math.abs(start.y - topY) <=
+                                kotlin.math.abs(start.y - botY)
+                        },
+                    ) { change, drag ->
                         change.consume()
-                        onTopChange(top + (drag.y * rowsPerPx).roundToInt())
-                    }
-                },
-        )
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.5f)
-                .align(Alignment.BottomCenter)
-                .pointerInput(bitmap.height) {
-                    detectDragGestures { change, drag ->
-                        change.consume()
-                        onBottomChange(bottom + (-drag.y * rowsPerPx).roundToInt())
+                        val rows = (drag.y * rowsPerPx).roundToInt()
+                        if (draggingTop) onTopChange(top + rows)
+                        else onBottomChange(bottom - rows)
                     }
                 },
         )
