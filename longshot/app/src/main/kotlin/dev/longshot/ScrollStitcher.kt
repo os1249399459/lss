@@ -173,7 +173,7 @@ class ScrollStitcher(
             // below that, starting exactly where the previous frame ended, and
             // stop before the pinned bottom bar.
             val useful = content.height - pinnedBottomPx
-            val take = min(m.shift, useful - shift)
+            val take = min(m.shift, useful - m.shift)
             if (take <= 0) {
                 Log.d(TAG, "frame added nothing: shift=${m.shift} useful=$useful")
                 content.recycle()
