@@ -41,9 +41,8 @@ class StitchActivity : ComponentActivity() {
             if (uris.isEmpty()) return@registerForActivityResult
             pickedUris.clear()
             pickedUris.addAll(uris)
-            viewModel.onShotsAdded(uris)
-            // Decode and stitch at once so the preview appears without a second
-            // tap. A decode failure surfaces as an error instead of a silent no-op.
+            // Decode and open the editor at once so the preview appears without a
+            // second tap. A decode failure surfaces as an error, not a silent no-op.
             stitchPicked()
         }
 
@@ -95,7 +94,15 @@ class StitchActivity : ComponentActivity() {
         }
 
     private fun stitchPicked() {
-        val uris = pickedUris.toList()
+        // Cap BEFORE decoding: decoding a 6th 10 MB bitmap would be wasted memory,
+        // and the cap must be visible in the result (the editor marks it truncated
+        // because more screens were offered than it kept).
+        val offered = pickedUris.size
+        val uris = pickedUris.take(PostSession.MAX_SCREENS)
+        val droppedByCap = offered - uris.size
+        if (droppedByCap > 0) {
+            Log.i(EditorViewModel.TAG, "cap_dropped $droppedByCap of $offered screens")
+        }
         lifecycleScope.launch {
             val frames = withContext(Dispatchers.IO) {
                 uris.mapNotNull { decodeSampled(it) }
