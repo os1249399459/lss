@@ -111,3 +111,12 @@ tasks.matching { it.name == "assembleDebug" || it.name == "assembleRelease" }.co
     // testDebugUnitTest is the task that compiles and runs app/src/test.
     dependsOn(":app:testDebugUnitTest")
 }
+
+// Print per-test results. The core module has this; the app module did not, so its
+// tests ran silently and the log looked like they had not executed at all.
+tasks.withType<Test>().configureEach {
+    testLogging {
+        events("passed", "skipped", "failed")
+        showStandardStreams = true
+    }
+}
