@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +19,10 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -54,41 +57,58 @@ fun CropLineEditor(
     onBottomChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(modifier.fillMaxWidth().height(420.dp)) {
-        // Convert preview px <-> screen rows. The image is FitWidth, so its drawn
-        // height is width * aspect; using the box height instead put the crop
-        // lines off the image on every screen narrower than the box.
-        val boxW = constraints.maxWidth.toFloat()
-        val drawnH = boxW * bitmap.height / bitmap.width
-        // Rows per preview pixel. Held in a val so both the Canvas drawing and the
-        // drag math use exactly the same mapping.
-        val rowsPerPx = bitmap.height / drawnH
+    // Measured preview size, so the drag math uses exactly the size the Canvas
+    // draws into. Guessing from constraints produced a mapping that disagreed with
+    // what was on screen.
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    val fit = remember(boxSize, bitmap.width, bitmap.height) {
+        PreviewFit.of(boxSize, bitmap.width, bitmap.height)
+    }
+
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(420.dp)
+            .onSizeChanged { boxSize = it },
+    ) {
         ComposeImage(
             bitmap = bitmap.asImageBitmap(),
             contentDescription = "Screen to crop",
             modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.FillWidth,
+            // Fit, not FillWidth: FillWidth scales by width only, so a 1080x2400
+            // screen in a ~1080x1100 box becomes 4536 px tall and is clipped — the
+            // user sees only the top quarter and the bottom crop line is never on
+            // screen. Fit keeps the whole screen visible, which is the point of a
+            // crop editor.
+            contentScale = ContentScale.Fit,
         )
 
         // Dim the rows that will be dropped, so the cut is unambiguous.
         Canvas(Modifier.fillMaxSize()) {
-            // ContentScale.FillWidth letterboxes the image: its drawn height is
-            // width * aspect, which can be shorter than the box. Anchoring the
-            // lines to `size.height` put them off the image entirely.
-            val topY = top * rowsPerPx
-            val botY = (bitmap.height - bottom) * rowsPerPx
+            val offX = fit.offsetX
+            val offY = fit.offsetY
+            val imgW = fit.width
+            val imgH = fit.height
+            val topY = offY + top * fit.rowsPerPx
+            val botY = offY + (bitmap.height - bottom) * fit.rowsPerPx
             drawRect(
-                Color(0xB3000000), Offset(0f, 0f),
-                androidx.compose.ui.geometry.Size(size.width, topY),
+                Color(0xC0000000), Offset(offX, offY),
+                androidx.compose.ui.geometry.Size(imgW, (topY - offY).coerceAtLeast(0f)),
             )
             drawRect(
-                Color(0xB3000000), Offset(0f, botY),
-                androidx.compose.ui.geometry.Size(size.width, (drawnH - botY).coerceAtLeast(0f)),
+                Color(0xC0000000), Offset(offX, botY),
+                androidx.compose.ui.geometry.Size(imgW, (offY + imgH - botY).coerceAtLeast(0f)),
             )
             // The two lines are drawn in different colours so a mismatch with the
             // labels below is immediately obvious.
-            drawLine(Color(0xFF4CAF50), Offset(0f, topY), Offset(size.width, topY), strokeWidth = 4f)
-            drawLine(Color(0xFFFF5252), Offset(0f, botY), Offset(size.width, botY), strokeWidth = 4f)
+            drawLine(
+                Color(0xFF00E676), Offset(offX, topY), Offset(offX + imgW, topY),
+                strokeWidth = 5f,
+            )
+            drawLine(
+                Color(0xFFFF1744), Offset(offX, botY), Offset(offX + imgW, botY),
+                strokeWidth = 5f,
+            )
         }
 
         // One drag surface for the whole image, deciding which line to move from
@@ -104,15 +124,15 @@ fun CropLineEditor(
                 // by one row: each recomposition cancelled the in-flight drag and
                 // only the last small delta was applied. The accumulated delta below
                 // is what makes the drag continuous.
-                .pointerInput(bitmap.width, bitmap.height) {
+                .pointerInput(bitmap.width, bitmap.height, fit) {
                     var draggingTop = false
                     var startTop = 0
                     var startBottom = 0
                     var accum = 0f
                     detectDragGestures(
                         onDragStart = { start ->
-                            val topY = top * rowsPerPx
-                            val botY = (bitmap.height - bottom) * rowsPerPx
+                            val topY = fit.offsetY + top * fit.rowsPerPx
+                            val botY = fit.offsetY + (bitmap.height - bottom) * fit.rowsPerPx
                             draggingTop = kotlin.math.abs(start.y - topY) <=
                                 kotlin.math.abs(start.y - botY)
                             startTop = top
@@ -122,7 +142,7 @@ fun CropLineEditor(
                     ) { change, drag ->
                         change.consume()
                         accum += drag.y
-                        val rows = (accum * rowsPerPx).roundToInt()
+                        val rows = (accum * fit.rowsPerPx).roundToInt()
                         if (draggingTop) onTopChange(startTop + rows)
                         else onBottomChange(startBottom - rows)
                     }
@@ -151,23 +171,35 @@ fun SeamPreview(
     seams: List<SeamUi>,
     modifier: Modifier = Modifier,
 ) {
-    val previewH = 520f
-    val scale = previewH / bitmap.height.coerceAtLeast(1)
+    // Same geometry rule as the crop editor: derive where the image lands from the
+    // measured size, or the seam lines are drawn at rows that are not where the
+    // seams are. `previewH / bitmap.height` ignored the letterboxing and the fact
+    // that a 3888-row image does not fill a 520dp box by width.
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    val fit = remember(boxSize, bitmap.width, bitmap.height) {
+        PreviewFit.of(boxSize, bitmap.width, bitmap.height)
+    }
 
     Column(modifier) {
-        Box(Modifier.fillMaxWidth().height(520.dp).background(Color(0xFF101010))) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(520.dp)
+                .background(Color(0xFF101010))
+                .onSizeChanged { boxSize = it },
+        ) {
             ComposeImage(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = "Stitched preview with seams",
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.FillWidth,
+                contentScale = ContentScale.Fit,
             )
             Canvas(Modifier.fillMaxSize()) {
                 for (s in seams) {
-                    val y = s.atRow * scale
+                    val y = fit.offsetY + s.atRow * fit.rowsPerPx
                     drawLine(
                         if (s.isProblem) Color(0xFFFF1744) else Color(0xFF00E676),
-                        Offset(0f, y), Offset(size.width, y),
+                        Offset(fit.offsetX, y), Offset(fit.offsetX + fit.width, y),
                         strokeWidth = if (s.isProblem) 6f else 3f,
                     )
                 }
@@ -263,4 +295,40 @@ fun PairStatus.shortLabel(): String = when (this) {
     PairStatus.DuplicateFrame -> "duplicate"
     PairStatus.LowTexture -> "low texture"
     PairStatus.RangesLeaveNoOverlap -> "crop broke seam"
+}
+
+/**
+ * Where the image actually lands inside its preview box, and how many screen rows
+ * one preview pixel covers.
+ *
+ * A single object for drawing and for dragging: when these two computed the mapping
+ * separately they disagreed, and the crop lines were drawn outside the visible
+ * image while a drag moved the crop by the wrong number of rows.
+ */
+data class PreviewFit(
+    val offsetX: Float,
+    val offsetY: Float,
+    val width: Float,
+    val height: Float,
+    val rowsPerPx: Float,
+) {
+    companion object {
+        /** ContentScale.Fit geometry for [srcW]x[srcH] inside [box]. */
+        fun of(box: IntSize, srcW: Int, srcH: Int): PreviewFit {
+            if (box.width <= 0 || box.height <= 0 || srcW <= 0 || srcH <= 0) {
+                return PreviewFit(0f, 0f, 0f, 0f, 1f)
+            }
+            val scale = minOf(box.width.toFloat() / srcW, box.height.toFloat() / srcH)
+            val w = srcW * scale
+            val h = srcH * scale
+            return PreviewFit(
+                offsetX = (box.width - w) / 2f,
+                offsetY = (box.height - h) / 2f,
+                width = w,
+                height = h,
+                // rows per preview px: the whole image spans `h` pixels
+                rowsPerPx = if (h > 0f) srcH / h else 1f,
+            )
+        }
+    }
 }
