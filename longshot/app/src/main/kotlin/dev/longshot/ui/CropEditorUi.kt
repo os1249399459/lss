@@ -99,21 +99,32 @@ fun CropLineEditor(
         Box(
             Modifier
                 .fillMaxSize()
-                .pointerInput(bitmap.height, top, bottom) {
+                // Key on the image only. Keying on `top`/`bottom` restarted the
+                // gesture detector on every change, so a 240 px drag moved the crop
+                // by one row: each recomposition cancelled the in-flight drag and
+                // only the last small delta was applied. The accumulated delta below
+                // is what makes the drag continuous.
+                .pointerInput(bitmap.width, bitmap.height) {
                     var draggingTop = false
+                    var startTop = 0
+                    var startBottom = 0
+                    var accum = 0f
                     detectDragGestures(
                         onDragStart = { start ->
-                            // Nearest line wins; ties go to the top line.
                             val topY = top * rowsPerPx
                             val botY = (bitmap.height - bottom) * rowsPerPx
                             draggingTop = kotlin.math.abs(start.y - topY) <=
                                 kotlin.math.abs(start.y - botY)
+                            startTop = top
+                            startBottom = bottom
+                            accum = 0f
                         },
                     ) { change, drag ->
                         change.consume()
-                        val rows = (drag.y * rowsPerPx).roundToInt()
-                        if (draggingTop) onTopChange(top + rows)
-                        else onBottomChange(bottom - rows)
+                        accum += drag.y
+                        val rows = (accum * rowsPerPx).roundToInt()
+                        if (draggingTop) onTopChange(startTop + rows)
+                        else onBottomChange(startBottom - rows)
                     }
                 },
         )
