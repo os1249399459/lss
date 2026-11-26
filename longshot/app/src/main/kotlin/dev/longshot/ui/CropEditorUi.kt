@@ -56,10 +56,23 @@ fun CropLineEditor(
     onTopChange: (Int) -> Unit,
     onBottomChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    /** Which line the next drag moves. Chosen explicitly, never guessed. */
+    activeEdge: CropEdge = CropEdge.Top,
+    onActiveEdgeChange: (CropEdge) -> Unit = {},
+    /** Edges this screen may edit: top on the first, bottom on the last, both between. */
+    allowedEdges: Set<CropEdge> = setOf(CropEdge.Top, CropEdge.Bottom),
 ) {
     // Measured preview size, so the drag math uses exactly the size the Canvas
     // draws into. Guessing from constraints produced a mapping that disagreed with
     // what was on screen.
+    // The drag lambda outlives a recomposition, so it must read the CURRENT values.
+    // Capturing `top`/`bottom` directly meant every drag wrote back the value from
+    // when the gesture handler was created, which is why a drag toward the bottom
+    // line left the crop at zero.
+    val currentTop by androidx.compose.runtime.rememberUpdatedState(top)
+    val currentBottom by androidx.compose.runtime.rememberUpdatedState(bottom)
+    val currentEdge by androidx.compose.runtime.rememberUpdatedState(activeEdge)
+
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
     val fit = remember(boxSize, bitmap.width, bitmap.height) {
         PreviewFit.of(boxSize, bitmap.width, bitmap.height)
@@ -119,39 +132,33 @@ fun CropLineEditor(
         Box(
             Modifier
                 .fillMaxSize()
-                // Key on the image only. Keying on `top`/`bottom` restarted the
-                // gesture detector on every change, so a 240 px drag moved the crop
-                // by one row: each recomposition cancelled the in-flight drag and
-                // only the last small delta was applied. The accumulated delta below
-                // is what makes the drag continuous.
-                .pointerInput(bitmap.width, bitmap.height, fit) {
-                    var draggingTop = false
+                // Key on the image and the editable set only. Keying on
+                // top/bottom restarted the detector mid-gesture; reading them from
+                // stale closures then wrote back old values.
+                .pointerInput(bitmap.width, bitmap.height, allowedEdges, fit) {
                     var startTop = 0
                     var startBottom = 0
                     var accum = 0f
                     detectDragGestures(
-                        onDragStart = { start ->
-                            val topY = fit.offsetY + top * fit.rowsPerPx
-                            val botY = fit.offsetY + (bitmap.height - bottom) * fit.rowsPerPx
-                            draggingTop = kotlin.math.abs(start.y - topY) <=
-                                kotlin.math.abs(start.y - botY)
-                            startTop = top
-                            startBottom = bottom
+                        onDragStart = {
+                            startTop = currentTop
+                            startBottom = currentBottom
                             accum = 0f
                         },
                     ) { change, drag ->
                         change.consume()
                         accum += drag.y
+                        if (!allowedEdges.contains(currentEdge)) return@detectDragGestures
                         val rows = (accum * fit.rowsPerPx).roundToInt()
-                        android.util.Log.d(
-                            "CropDrag",
-                            "top=$draggingTop accum=$accum rows=$rows start=$startTop/$startBottom",
-                        )
-                        if (draggingTop) onTopChange(startTop + rows)
+                        // Dragging DOWN reveals less top and less bottom, so the
+                        // top crop grows and the bottom crop shrinks by the same
+                        // amount. Both are clamped by the view model.
+                        if (currentEdge == CropEdge.Top) onTopChange(startTop + rows)
                         else onBottomChange(startBottom - rows)
                     }
                 },
         )
+
     }
 
     Text(
@@ -336,3 +343,6 @@ data class PreviewFit(
         }
     }
 }
+
+/** Which boundary a drag edits. */
+enum class CropEdge { Top, Bottom }

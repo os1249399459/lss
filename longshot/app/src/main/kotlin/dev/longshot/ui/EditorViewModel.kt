@@ -35,6 +35,8 @@ data class EditorState(
     val error: String? = null,
     /** Shown when a crop change broke a seam, per the acceptance rule. */
     val cropWarning: String? = null,
+    /** Which boundary the next drag edits. */
+    val activeEdge: CropEdge = CropEdge.Top,
 ) {
     val atCap: Boolean get() = screens.size >= PostSession.MAX_SCREENS
     val canRemove: Boolean get() = screens.count { !it.removedForUi } > 1
@@ -127,7 +129,19 @@ class EditorViewModel : ViewModel() {
     }
 
     fun selectScreen(index: Int) {
-        _state.value = _state.value.copy(activeScreen = index)
+        // Reset to the edge this screen actually owns: the first screen edits its
+        // top, the last edits its bottom.
+        val last = _state.value.screens.lastIndex
+        val edge = when {
+            index == 0 -> CropEdge.Top
+            index == last -> CropEdge.Bottom
+            else -> _state.value.activeEdge
+        }
+        _state.value = _state.value.copy(activeScreen = index, activeEdge = edge)
+    }
+
+    fun setActiveEdge(edge: CropEdge) {
+        _state.value = _state.value.copy(activeEdge = edge)
     }
 
     fun setTop(index: Int, rows: Int) {

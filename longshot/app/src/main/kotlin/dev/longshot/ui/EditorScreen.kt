@@ -102,12 +102,45 @@ fun EditorScreen(
                 val s = state.screens.getOrNull(active)
                 if (s != null) {
                     Text("Screen ${active + 1}", fontWeight = FontWeight.SemiBold)
+                    // Which edges this screen may edit. The first screen's job is the
+                    // top chrome (status bar, header); the last one's is the reply
+                    // box. Offering both everywhere is what made "nearest line"
+                    // ambiguous when both lines sat on the image edges.
+                    val allowed = buildSet {
+                        if (active == 0) add(CropEdge.Top)
+                        if (active == state.screens.lastIndex) add(CropEdge.Bottom)
+                        if (isEmpty()) {
+                            add(CropEdge.Top)
+                            add(CropEdge.Bottom)
+                        }
+                    }
+                    val edge = state.activeEdge.takeIf { allowed.contains(it) }
+                        ?: allowed.first()
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (e in allowed) {
+                            val label = if (e == CropEdge.Top) "Top line" else "Bottom line"
+                            if (e == edge) {
+                                Button(
+                                    onClick = { viewModel.setActiveEdge(e) },
+                                    modifier = Modifier.weight(1f),
+                                ) { Text(label, maxLines = 1) }
+                            } else {
+                                OutlinedButton(
+                                    onClick = { viewModel.setActiveEdge(e) },
+                                    modifier = Modifier.weight(1f),
+                                ) { Text(label, maxLines = 1) }
+                            }
+                        }
+                    }
                     CropLineEditor(
                         bitmap = s.bitmap,
                         top = s.keep.top,
                         bottom = s.keep.bottom,
                         onTopChange = { viewModel.setTop(active, it) },
                         onBottomChange = { viewModel.setBottom(active, it) },
+                        activeEdge = edge,
+                        onActiveEdgeChange = { viewModel.setActiveEdge(it) },
+                        allowedEdges = allowed,
                     )
                     // Two rows of two: four buttons in one row overflowed the width
                     // and the last one wrapped to a single character per line.
