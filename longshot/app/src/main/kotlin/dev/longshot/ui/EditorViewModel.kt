@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.longshot.R
 import dev.longshot.core.CaptureOrder
 import dev.longshot.core.CaptureSession
 import dev.longshot.core.EditResult
@@ -33,10 +34,11 @@ data class EditorState(
     val policy: PolicyDecision? = null,
     val policyOverridden: Boolean = false,
     val busy: Boolean = false,
-    val message: String? = null,
-    val error: String? = null,
+    /** String resource id shown in a snackbar, or 0 for none. */
+    @androidx.annotation.StringRes val message: Int = 0,
     /** Shown when a crop change broke a seam, per the acceptance rule. */
-    val cropWarning: String? = null,
+    /** String resource id for the snackbar, or 0 for none. */
+    @androidx.annotation.StringRes val cropWarning: Int = 0,
     /** Which boundary the next drag edits. */
     val activeEdge: CropEdge = CropEdge.Top,
     /**
@@ -52,11 +54,16 @@ data class EditorState(
      */
     val droppedByCap: Int = 0,
 ) {
-    /** Text for the persistent truncation banner, or null when nothing was cut. */
-    val truncationNotice: String?
+    /**
+     * Data for the persistent truncation banner, or null when nothing was cut.
+     *
+     * Numbers rather than a formatted sentence: the sentence lives in strings.xml so
+     * it follows the device language, and the acceptance rule pins its wording in
+     * both languages.
+     */
+    val truncationNotice: Pair<Int, Int>?
         get() = if (droppedByCap <= 0) null
-        else "Truncated at ${PostSession.MAX_SCREENS} screens. " +
-            "$droppedByCap picked screenshot(s) were not used."
+        else PostSession.MAX_SCREENS to droppedByCap
     val atCap: Boolean get() = screens.size >= PostSession.MAX_SCREENS
     val canRemove: Boolean get() = screens.count { !it.removedForUi } > 1
 
@@ -250,7 +257,7 @@ class EditorViewModel : ViewModel() {
         val ed = editor ?: return false
         if (!ed.remove(index)) {
             _state.value = _state.value.copy(
-                message = "At least one screen must stay",
+                message = R.string.msg_keep_one_screen,
             )
             return false
         }
@@ -277,7 +284,7 @@ class EditorViewModel : ViewModel() {
     }
 
     fun clearMessage() {
-        _state.value = _state.value.copy(message = null, error = null, cropWarning = null)
+        _state.value = _state.value.copy(message = 0, cropWarning = 0)
     }
 
     /**
@@ -291,7 +298,7 @@ class EditorViewModel : ViewModel() {
     }
 
     fun confirmCropWarning() {
-        _state.value = _state.value.copy(cropWarning = null)
+        _state.value = _state.value.copy(cropWarning = 0)
     }
 
     private fun reloadFrames(screens: List<EditableScreen>) {
@@ -318,12 +325,7 @@ class EditorViewModel : ViewModel() {
                 )
             )
         }
-        val warning = if (result.cropBreaksOverlap) {
-            // The acceptance rule names this exact wording.
-            "Crop breaks overlap with next screen"
-        } else {
-            null
-        }
+        val warning = if (result.cropBreaksOverlap) R.string.crop_breaks_overlap else 0
         Log.i(
             TAG,
             "recompute ${result.stitched.width}x${result.stitched.height} " +

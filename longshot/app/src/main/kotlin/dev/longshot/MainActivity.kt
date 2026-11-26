@@ -37,13 +37,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.singleButton.setOnClickListener {
-            withService { it.captureOnce { bmp -> show(bmp, "single frame") } }
+            withService { it.captureOnce { bmp ->
+                show(bmp, getString(R.string.captured_single))
+            } }
         }
 
         binding.scrollingButton.setOnClickListener {
             withService { svc ->
                 toast(R.string.capturing)
-                svc.captureScrolling(maxFrames = MAX_FRAMES) { bmp -> show(bmp, "stitched") }
+                svc.captureScrolling(maxFrames = MAX_FRAMES) { bmp ->
+                    show(bmp, getString(R.string.captured_stitched))
+                }
             }
         }
 
@@ -83,7 +87,7 @@ class MainActivity : AppCompatActivity() {
         binding.preview.setImageBitmap(bmp)
         binding.resultInfo.text = getString(R.string.result_info, bmp.width, bmp.height)
         binding.resultCard.visibility = android.view.View.VISIBLE
-        toast("$what: ${bmp.width}×${bmp.height}")
+        toast(getString(R.string.captured_what, what, bmp.width, bmp.height))
     }
 
     private fun save(bmp: Bitmap) {

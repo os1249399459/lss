@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import dev.longshot.ScrollCaptureService
+import dev.longshot.R
 import dev.longshot.core.DecodeBudget
 import dev.longshot.core.KeepRange
 import dev.longshot.core.PostSession
@@ -47,11 +48,14 @@ class StitchActivity : ComponentActivity() {
             val uri = res.data?.data
             if (uri == null || bmp == null) {
                 Log.w(EditorViewModel.TAG, "export_cancelled")
+                toast(R.string.export_cancelled)
                 return@registerForActivityResult
             }
             lifecycleScope.launch {
                 val ok = withContext(Dispatchers.IO) { writeTo(uri, bmp) }
                 Log.i(EditorViewModel.TAG, if (ok) "export_ok" else "export_failed")
+                // The outcome has to reach the user, not just logcat.
+                if (!ok) toast(R.string.export_failed)
             }
         }
 
@@ -274,6 +278,10 @@ class StitchActivity : ComponentActivity() {
             putExtra(Intent.EXTRA_TITLE, name)
         }
         exportLauncher.launch(intent)
+    }
+
+    private fun toast(@androidx.annotation.StringRes resId: Int) {
+        android.widget.Toast.makeText(this, resId, android.widget.Toast.LENGTH_SHORT).show()
     }
 
     /** Writes the composed PNG to a SAF URI. Returns true when the bytes landed. */

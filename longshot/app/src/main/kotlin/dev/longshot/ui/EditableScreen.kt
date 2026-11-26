@@ -48,15 +48,4 @@ data class SeamUi(
      * signal a user needs to know which screen to re-capture or re-range.
      */
     val isProblem: Boolean get() = status != PairStatus.Ok
-
-    val label: String
-        get() = when (status) {
-            PairStatus.Ok -> "seam $index: O=$overlap"
-            PairStatus.OverlapTooSmall -> "seam $index: O=$overlap < $overlapMin"
-            PairStatus.SuspectedMissingScreen -> "seam $index: screen may be missing"
-            PairStatus.DuplicateFrame -> "seam $index: duplicate screen"
-            PairStatus.Unreliable -> "seam $index: unreliable"
-            PairStatus.LowTexture -> "seam $index: low texture"
-            PairStatus.RangesLeaveNoOverlap -> "seam $index: crop removed the overlap"
-        }
 }

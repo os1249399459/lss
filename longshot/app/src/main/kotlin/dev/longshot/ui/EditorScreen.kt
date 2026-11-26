@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.stringResource
+import dev.longshot.R
 import dev.longshot.core.PostSession
 
 /**
@@ -57,15 +59,17 @@ fun EditorScreen(
     }
     DisposableEffect(preview) { onDispose { preview?.recycle() } }
 
+    // Messages are resource ids so they follow the device language; 0 means none.
+    val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(state.cropWarning) {
-        state.cropWarning?.let {
-            snackbar.showSnackbar(it)
+        if (state.cropWarning != 0) {
+            snackbar.showSnackbar(context.getString(state.cropWarning))
             viewModel.clearMessage()
         }
     }
     LaunchedEffect(state.message) {
-        state.message?.let {
-            snackbar.showSnackbar(it)
+        if (state.message != 0) {
+            snackbar.showSnackbar(context.getString(state.message))
             viewModel.clearMessage()
         }
     }
@@ -76,18 +80,27 @@ fun EditorScreen(
     state.seamError?.let { err ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { /* blocking by design: no dismiss */ },
-            title = { Text("Seam error") },
-            text = { Text(err.message) },
+            title = { Text(stringResource(R.string.seam_error_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.seam_error_message,
+                        err.screenFrom,
+                        err.screenTo,
+                        stringResource(err.reasonRes),
+                    )
+                )
+            },
             confirmButton = {
                 TextButton(onClick = { viewModel.dismissSeamError() }) {
-                    Text("Change screens")
+                    Text(stringResource(R.string.action_change_screens))
                 }
             },
         )
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Edit long image") }) },
+        topBar = { TopAppBar(title = { Text(stringResource(R.string.editor_title)) }) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { pad ->
         Column(
@@ -99,14 +112,17 @@ fun EditorScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                "${state.screens.count { !it.removedForUi }}/${PostSession.MAX_SCREENS} screens" +
-                    " · tap Crop to trim a screen's top or bottom",
+                stringResource(
+                    R.string.session_summary,
+                    state.screens.count { !it.removedForUi },
+                    PostSession.MAX_SCREENS,
+                ),
                 style = MaterialTheme.typography.bodySmall,
             )
 
             // Persistent, non-blocking: the cap did something irreversible, so the
             // notice stays for as long as the result does. Export remains allowed.
-            state.truncationNotice?.let { note ->
+            state.truncationNotice?.let { (screens, dropped) ->
                 Card(
                     Modifier.fillMaxWidth(),
                     colors = androidx.compose.material3.CardDefaults.cardColors(
@@ -114,7 +130,7 @@ fun EditorScreen(
                     ),
                 ) {
                     Text(
-                        note,
+                        stringResource(R.string.truncation_notice, screens, dropped),
                         modifier = Modifier.padding(10.dp),
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         style = MaterialTheme.typography.bodySmall,
@@ -124,10 +140,10 @@ fun EditorScreen(
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onPick, enabled = !state.atCap && !state.busy) {
-                    Text("Pick screenshots")
+                    Text(stringResource(R.string.pick_screenshots))
                 }
                 OutlinedButton(onClick = onCapture, enabled = !state.atCap && !state.busy) {
-                    Text("Capture screen")
+                    Text(stringResource(R.string.capture_screen))
                 }
             }
 
@@ -174,13 +190,13 @@ fun EditorScreen(
                             onClick = { viewModel.nudgeTop(active, -10) },
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("top −10", maxLines = 1)
+                            Text(stringResource(R.string.nudge_top_minus), maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = { viewModel.nudgeTop(active, 10) },
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("top +10", maxLines = 1)
+                            Text(stringResource(R.string.nudge_top_plus), maxLines = 1)
                         }
                     }
                     Row(
@@ -191,17 +207,17 @@ fun EditorScreen(
                             onClick = { viewModel.nudgeBottom(active, -10) },
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("bot −10", maxLines = 1)
+                            Text(stringResource(R.string.nudge_bottom_minus), maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = { viewModel.nudgeBottom(active, 10) },
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("bot +10", maxLines = 1)
+                            Text(stringResource(R.string.nudge_bottom_plus), maxLines = 1)
                         }
                     }
                     TextButton(onClick = { viewModel.selectScreen(-1) }) {
-                        Text("← back to preview")
+                        Text(stringResource(R.string.action_back_to_preview))
                     }
                 }
             } else {
@@ -213,15 +229,21 @@ fun EditorScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
-                    Text("No preview yet", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        stringResource(R.string.no_preview),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
 
             state.result?.let { r ->
                 Text(
-                    "${r.stitched.width}×${r.stitched.height} " +
-                        "· ${r.liveScreenIndices.size} screens" +
-                        if (r.flags.truncated) " · TRUNCATED" else "",
+                    stringResource(
+                        R.string.result_size,
+                        r.stitched.width,
+                        r.stitched.height,
+                        r.liveScreenIndices.size,
+                    ) + if (r.flags.truncated) stringResource(R.string.badge_truncated) else "",
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -233,12 +255,16 @@ fun EditorScreen(
                 } else null,
             )
 
-            Text("Screens", fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.label_screens), fontWeight = FontWeight.SemiBold)
             state.screens.forEachIndexed { i, s ->
                 ScreenRow(
                     index = i,
-                    label = if (s.removedForUi) "${s.id.removeSuffix("#removed")} (removed)"
-                    else s.id,
+                    label = if (s.removedForUi) {
+                        stringResource(
+                            R.string.screen_removed,
+                            s.id.removeSuffix("#removed"),
+                        )
+                    } else s.id,
                     usedRows = s.usedRows,
                     userEdited = s.userEdited,
                     isFirst = i == 0,
@@ -260,18 +286,22 @@ fun EditorScreen(
                 modifier = Modifier.fillMaxWidth().height(48.dp),
             ) {
                 Text(
-                    when {
-                        state.exportBlocked -> "Export blocked by policy"
-                        state.exportNeedsConfirm -> "Confirm above to export"
-                        else -> "Export PNG"
-                    }
+                    stringResource(
+                        when {
+                            state.exportBlocked -> R.string.export_blocked
+                            state.exportNeedsConfirm -> R.string.export_needs_confirm
+                            else -> R.string.export_png
+                        }
+                    )
                 )
             }
 
             if (state.flags.anyFailure) {
                 Text(
-                    "Marked results are burned into the exported image: " +
+                    stringResource(
+                        R.string.marked_burned_in,
                         state.flags.activeKeys().joinToString().replace('_', ' '),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )

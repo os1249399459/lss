@@ -35,6 +35,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import dev.longshot.R
 import dev.longshot.core.PairStatus
 import kotlin.math.roundToInt
 import androidx.compose.foundation.Image as ComposeImage
@@ -161,23 +163,20 @@ fun CropLineEditor(
 
     }
 
-    Text(
-        "MARKER-INSIDE-EDITOR  activeEdge=$activeEdge  allowed=$allowedEdges",
-        color = Color(0xFFFFEB3B),
-        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-    )
     // The selector lives here, not in the caller: three attempts to render it from
     // EditorScreen produced nothing on the device while everything inside this
     // composable renders reliably. Keeping it here is the isolation result.
     for (e in allowedEdges) {
         val isActive = e == activeEdge
-        val label = if (e == CropEdge.Top) "Edit TOP line" else "Edit BOTTOM line"
+        val label = stringResource(
+            if (e == CropEdge.Top) R.string.crop_edge_top else R.string.crop_edge_bottom
+        )
         val click = { onActiveEdgeChange(e) }
         if (isActive) {
             androidx.compose.material3.Button(
                 onClick = click,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("$label  (selected)") }
+            ) { Text(stringResource(R.string.crop_edge_selected, label)) }
         } else {
             androidx.compose.material3.OutlinedButton(
                 onClick = click,
@@ -186,8 +185,13 @@ fun CropLineEditor(
         }
     }
     Text(
-        "keep ${bitmap.height - top - bottom} of ${bitmap.height} rows" +
-            "  (top $top, bottom $bottom)",
+        stringResource(
+            R.string.crop_keep_hint,
+            bitmap.height - top - bottom,
+            bitmap.height,
+            top,
+            bottom,
+        ),
         style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.padding(top = 4.dp),
     )
@@ -225,7 +229,7 @@ fun SeamPreview(
         ) {
             ComposeImage(
                 bitmap = bitmap.asImageBitmap(),
-                contentDescription = "Stitched preview with seams",
+                contentDescription = stringResource(R.string.preview_desc_seam),
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Fit,
             )
@@ -245,7 +249,7 @@ fun SeamPreview(
             Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 for (s in seams) {
                     Text(
-                        (if (s.isProblem) "▲ " else "· ") + s.label,
+                        (if (s.isProblem) "▲ " else "· ") + seamLabel(s),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (s.isProblem) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -281,15 +285,15 @@ fun ScreenRow(
                 Text(label, style = MaterialTheme.typography.bodySmall)
                 Text(
                     buildString {
-                        append("$usedRows rows kept")
-                        if (isFirst) append(" · first (top crop)")
-                        if (isLast) append(" · last (bottom crop)")
-                        if (userEdited) append(" · edited")
+                        append(stringResource(R.string.rows_kept, usedRows))
+                        if (isFirst) append(stringResource(R.string.screen_first))
+                        if (isLast) append(stringResource(R.string.screen_last))
+                        if (userEdited) append(stringResource(R.string.screen_edited))
                     },
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
-            TextButton(onClick = onSelect) { Text("Crop") }
+            TextButton(onClick = onSelect) { Text(stringResource(R.string.action_crop)) }
             TextButton(onClick = onMoveUp, enabled = index > 0) { Text("↑") }
             TextButton(onClick = onMoveDown, enabled = true) { Text("↓") }
             // Hidden when null: P8.2 parks the delete flow.
@@ -314,15 +318,18 @@ fun FlagsBanner(flags: List<String>, onConfirm: (() -> Unit)?) {
     ) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                if (flags.isEmpty()) "The content check did not run." else "This result is marked:",
+                stringResource(
+                    if (flags.isEmpty()) R.string.flags_title_check_missing
+                    else R.string.flags_title_marked
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
             )
             for (f in flags) {
-                Text("• " + f.replace('_', ' '), color = MaterialTheme.colorScheme.error)
+                Text("• " + flagLabel(f), color = MaterialTheme.colorScheme.error)
             }
             if (onConfirm != null) {
-                Button(onClick = onConfirm) { Text("I understand — export anyway") }
+                Button(onClick = onConfirm) { Text(stringResource(R.string.action_understood)) }
             }
         }
     }
@@ -377,3 +384,35 @@ data class PreviewFit(
 
 /** Which boundary a drag edits. */
 enum class CropEdge { Top, Bottom }
+
+
+/** Localized legend line for one seam. */
+@Composable
+private fun seamLabel(s: SeamUi): String = when (s.status) {
+    PairStatus.Ok -> stringResource(R.string.seam_label_ok, s.index, s.overlap)
+    PairStatus.OverlapTooSmall ->
+        stringResource(R.string.seam_label_too_small, s.index, s.overlap, s.overlapMin)
+    PairStatus.SuspectedMissingScreen -> stringResource(R.string.seam_label_missing, s.index)
+    PairStatus.DuplicateFrame -> stringResource(R.string.seam_label_duplicate, s.index)
+    PairStatus.Unreliable -> stringResource(R.string.seam_label_unreliable, s.index)
+    PairStatus.LowTexture -> stringResource(R.string.seam_label_low_texture, s.index)
+    PairStatus.RangesLeaveNoOverlap -> stringResource(R.string.seam_label_crop_removed, s.index)
+}
+
+/**
+ * Localized name for a result flag.
+ *
+ * The flag KEYS are the contract (they go into log lines and export metadata and
+ * must stay stable and untranslated); only the display text is localized.
+ */
+@Composable
+private fun flagLabel(key: String): String = when (key) {
+    "truncated" -> stringResource(R.string.flag_truncated)
+    "unreliable" -> stringResource(R.string.flag_unreliable)
+    "overlap_too_small" -> stringResource(R.string.flag_overlap_too_small)
+    "suspected_missing_screen" -> stringResource(R.string.flag_suspected_missing_screen)
+    "duplicate_frame" -> stringResource(R.string.flag_duplicate_frame)
+    "low_texture" -> stringResource(R.string.flag_low_texture)
+    "ranges_leave_no_overlap" -> stringResource(R.string.flag_ranges_leave_no_overlap)
+    else -> key.replace('_', ' ')
+}

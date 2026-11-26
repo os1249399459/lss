@@ -1,5 +1,6 @@
 package dev.longshot
 
+import dev.longshot.R
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -22,9 +23,13 @@ object CaptureNotifier {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val mgr = ctx.getSystemService(NotificationManager::class.java) ?: return
             if (mgr.getNotificationChannel(CHANNEL) == null) {
-                NotificationChannel(CHANNEL, "LongShot capture", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(
+                    CHANNEL,
+                    ctx.getString(R.string.notif_channel_name),
+                    NotificationManager.IMPORTANCE_LOW,
+                )
                     .apply {
-                        description = "Progress of the running long screenshot"
+                        description = ctx.getString(R.string.notif_channel_desc)
                         setSound(null, null)
                         enableVibration(false)
                     }
@@ -44,11 +49,11 @@ object CaptureNotifier {
             ctx,
             NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_camera)
-                .setContentTitle("Capturing long screenshot")
-                .setContentText("Frame $frame / $max · keep the current app open")
+                .setContentTitle(ctx.getString(R.string.notif_capturing_title))
+                .setContentText(ctx.getString(R.string.notif_capturing_text, frame, max))
                 .setOngoing(true)
                 .setProgress(max, frame, false)
-                .addAction(android.R.drawable.ic_delete, "Cancel", cancel)
+                .addAction(android.R.drawable.ic_delete, ctx.getString(R.string.notif_cancel), cancel)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .build()
         )
@@ -70,7 +75,7 @@ object CaptureNotifier {
             ctx,
             NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_camera)
-                .setContentTitle("Long screenshot saved")
+                .setContentTitle(ctx.getString(R.string.notif_saved_title))
                 .setContentText("${width}×${height} · tap to open")
                 .setAutoCancel(true)
                 .apply { if (open != null) setContentIntent(open) }
@@ -85,7 +90,7 @@ object CaptureNotifier {
             ctx,
             NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_camera)
-                .setContentTitle("Long screenshot failed")
+                .setContentTitle(ctx.getString(R.string.notif_failed_title))
                 .setContentText(reason)
                 .setAutoCancel(true)
                 .build()

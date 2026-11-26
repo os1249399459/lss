@@ -1,13 +1,15 @@
 package dev.longshot.ui
 
+import dev.longshot.R
 import dev.longshot.core.EditResult
+import dev.longshot.core.Match
 import dev.longshot.core.PairResult
 import dev.longshot.core.PairStatus
 import dev.longshot.core.StitchFlags
 import dev.longshot.core.Stitched
 import dev.longshot.core.TolerantResult
-import dev.longshot.core.Match
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,6 +17,10 @@ import org.junit.Test
 /**
  * The blocking seam dialog is the only thing standing between a broken stitch and
  * a silently wrong export, so its trigger condition is tested rather than tapped.
+ *
+ * After P8.4 the reason is a string RESOURCE id, not text: asserting on the id keeps
+ * the test language-independent, and the wording itself is pinned by
+ * `StringResourceParityTest` which reads both strings.xml files.
  */
 class SeamErrorTest {
 
@@ -51,35 +57,25 @@ class SeamErrorTest {
     }
 
     @Test
-    fun `overlap too small names the two screens`() {
-        val e = SeamError.from(result(PairStatus.Ok, PairStatus.OverlapTooSmall))
-        assertEquals(2, e!!.screenFrom)
+    fun `overlap too small maps to its own reason resource`() {
+        val e = SeamError.from(result(PairStatus.Ok, PairStatus.OverlapTooSmall))!!
+        assertEquals(2, e.screenFrom)
         assertEquals(3, e.screenTo)
-        assertTrue(e.message.contains("Overlap too small"))
-        assertTrue(e.message.contains("screen 2 and screen 3"))
+        assertEquals(R.string.seam_reason_overlap_too_small, e.reasonRes)
     }
 
     @Test
-    fun `the missing-screen message tells the user what to do`() {
-        val e = SeamError.from(result(PairStatus.SuspectedMissingScreen))!!
-        assertTrue(
-            "must say a screen was missed: ${e.message}",
-            e.message.contains("No overlap found") && e.message.contains("missed a screen"),
-        )
+    fun `missing screen and unreliable get distinct, specific reasons`() {
+        val missing = SeamError.from(result(PairStatus.SuspectedMissingScreen))!!
+        val blurry = SeamError.from(result(PairStatus.Unreliable))!!
+        assertEquals(R.string.seam_reason_missing_screen, missing.reasonRes)
+        assertEquals(R.string.seam_reason_unreliable, blurry.reasonRes)
+        // The acceptance list requires these two to be DIFFERENTIATED, not one text.
+        assertNotEquals(missing.reasonRes, blurry.reasonRes)
     }
 
     @Test
-    fun `the unreliable message names video or animated GIF as the cause`() {
-        val e = SeamError.from(result(PairStatus.Unreliable))!!
-        assertTrue("must mention blur: ${e.message}", e.message.contains("blurry"))
-        assertTrue(
-            "must name videos/GIFs: ${e.message}",
-            e.message.contains("videos/animated GIFs"),
-        )
-    }
-
-    @Test
-    fun `every failing status blocks, not just the two named in the spec`() {
+    fun `every failing status blocks and has a reason resource`() {
         val failing = listOf(
             PairStatus.OverlapTooSmall,
             PairStatus.SuspectedMissingScreen,
@@ -91,16 +87,14 @@ class SeamErrorTest {
         for (s in failing) {
             val e = SeamError.from(result(s))
             assertTrue("$s must block export", e != null)
-            assertTrue(e!!.message.contains("re-capture") || e.message.contains("adjust"))
+            assertTrue("$s must carry a reason id", e!!.reasonRes != 0)
         }
     }
 
     @Test
     fun `the first broken pair is reported so the user fixes the earliest one`() {
-        val e = SeamError.from(
-            result(PairStatus.Unreliable, PairStatus.OverlapTooSmall)
-        )
-        assertEquals(1, e!!.screenFrom)
+        val e = SeamError.from(result(PairStatus.Unreliable, PairStatus.OverlapTooSmall))!!
+        assertEquals(1, e.screenFrom)
     }
 
     @Test
