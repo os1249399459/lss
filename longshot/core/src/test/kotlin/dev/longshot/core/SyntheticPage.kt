@@ -1,0 +1,71 @@
+package dev.longshot.core
+
+/**
+ * Deterministic synthetic scroller, for tests that need frames without a device.
+ *
+ * Produces a tall "page" whose rows are reproducible from a seed, then renders a
+ * window of it as a [Frame]. Text-like structure (horizontal luma runs) matters:
+ * a page of uniform noise matches at no shift, and a page of flat colour matches
+ * at every shift. Neither tests anything.
+ */
+class SyntheticPage(
+    val width: Int = 240,
+    val totalRows: Int = 12_000,
+    seed: Long = 7L,
+    /** Rows of pinned chrome rendered at the bottom of every frame. */
+    val bottomChromeRows: Int = 0,
+) {
+    private val rows: IntArray
+
+    init {
+        val rnd = java.util.Random(seed)
+        rows = IntArray(width * totalRows)
+        var y = 0
+        while (y < totalRows) {
+            // Each "text line" is 24 rows of runs with a 12-row gap between them.
+            val lineHeight = 24
+            val isGap = y % (lineHeight + 12) >= lineHeight
+            val runValues = IntArray(width)
+            if (isGap) {
+                java.util.Arrays.fill(runValues, 26)
+            } else {
+                var x = 0
+                while (x < width) {
+                    val runLen = 4 + rnd.nextInt(14)
+                    val v = 40 + rnd.nextInt(190)
+                    for (k in 0 until runLen) {
+                        if (x + k < width) runValues[x + k] = v
+                    }
+                    x += runLen + 3
+                }
+            }
+            System.arraycopy(runValues, 0, rows, y * width, width)
+            y++
+        }
+    }
+
+    /** Luma at page row [y]; the page is unbounded below (returns a constant). */
+    fun luma(x: Int, y: Int): Int =
+        if (y in 0 until totalRows) rows[y * width + x] else 26
+
+    /**
+     * Renders the window starting at page row [offset] with height [screenRows].
+     *
+     * Bottom chrome is painted identically in every frame, exactly like a reply
+     * box, so a test can verify it is not duplicated per screen.
+     */
+    fun frame(offset: Int, screenRows: Int): Frame {
+        val data = ByteArray(width * screenRows)
+        val contentRows = screenRows - bottomChromeRows
+        for (y in 0 until screenRows) {
+            for (x in 0 until width) {
+                val v = if (y >= contentRows) chromeValue(x, y - contentRows) else luma(x, offset + y)
+                data[y * width + x] = v.toByte()
+            }
+        }
+        return Frame(width, screenRows, data)
+    }
+
+    private fun chromeValue(x: Int, y: Int): Int =
+        if (y < 6) 230 else 150 + (x % 7) * 8
+}

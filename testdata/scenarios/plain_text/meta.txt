@@ -1,0 +1,6 @@
+scenario=plain_text
+expect=stitched
+expect_reliable=true
+frames_from=../../post_a
+desc=real capture (reuses testdata/post_a): text-only post detail, 5 screens, content continues past screen 5
+source=device

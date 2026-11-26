@@ -1,0 +1,5 @@
+scenario=thread_reply
+expect=single_post_only
+expect_reliable=true
+desc=real capture: reply thread BELOW the main post. Scope is one post, so these are captured only to prove the stitcher keeps reading order and does not mix in the timeline
+source=device

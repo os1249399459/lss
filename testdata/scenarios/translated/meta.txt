@@ -1,0 +1,5 @@
+scenario=translated
+expect=translate_ui_cropped
+expect_reliable=true
+desc=real capture: post with 翻译自日语/翻译自英语 rows. The translation chrome sits above the body and must be excluded, not stitched as content
+source=device

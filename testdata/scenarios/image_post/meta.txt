@@ -1,0 +1,5 @@
+scenario=image_post
+expect=stitched_no_dup_chrome
+expect_reliable=true
+desc=post with a large photo block: stitched, and the pinned bars appear once each rather than once per screen
+source=synthetic

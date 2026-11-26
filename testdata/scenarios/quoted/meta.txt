@@ -1,0 +1,5 @@
+scenario=quoted
+expect=quote_boundary_kept
+expect_reliable=true
+desc=quote card sits inside the page; seams must not cut through it
+source=synthetic

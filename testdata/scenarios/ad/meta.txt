@@ -1,0 +1,5 @@
+scenario=ad
+expect=rejected_or_marked
+expect_reliable=false
+desc=promoted card whose creative changes between captures: refused or explicitly marked, never silently stitched as if it were post content
+source=synthetic

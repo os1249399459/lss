@@ -1,0 +1,5 @@
+scenario=video
+expect=marked_non_stitchable
+expect_reliable=false
+desc=real capture: post with an inline PLAYING video. The player repaints every frame, so overlap cannot be established and the stitcher must refuse rather than force a seam through the player.
+source=device

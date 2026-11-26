@@ -1,0 +1,5 @@
+scenario=fixed_bars
+expect=cropped_each_screen
+expect_reliable=true
+desc=identical top and bottom bars on every screen: both must be excluded, so the bars appear once each, not once per screen
+source=synthetic

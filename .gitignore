@@ -21,3 +21,5 @@ __pycache__/
 
 # harness metadata (not part of the deliverable)
 .deepseek-harness/
+out/
+testdata/scenarios/*/out/

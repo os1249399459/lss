@@ -1,0 +1,5 @@
+scenario=reply_context
+expect=main_post_priority
+expect_reliable=true
+desc=main post at the top with replies below: the main post must be the head of the output, in reading order
+source=synthetic

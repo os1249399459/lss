@@ -1,0 +1,36 @@
+package dev.longshot.core
+
+/**
+ * Tunables. Values are copied from `tools/stitchlab/core.py`, which is the
+ * measured oracle — changing one here without re-running the oracle makes the
+ * Kotlin core disagree with the tool that validated it.
+ */
+data class CoreConfig(
+    /** Box-average downscale factor for the coarse MAE scan. */
+    val downscale: Int = 4,
+    /**
+     * Max allowed (best MAE / median MAE). The landscape's median is what a
+     * WRONG shift scores, so this is a dimensionless "is this shift special"
+     * test that survives content differences (video posts vs text posts).
+     */
+    val maxConfidenceRatio: Double = 0.55,
+    /** Best valley must beat the second, non-adjacent valley by this factor. */
+    val minAmbiguityGap: Double = 1.25,
+    val overlapMinAbs: Int = 96,
+    val overlapMinFraction: Double = 0.08,
+    /** Max screens per post, including the first. */
+    val maxScreens: Int = 5,
+    /** Rows tolerated as "the screen did not move". */
+    val identicalMae: Double = 1.5,
+    /** Mean |dLuma/dx| below this: no usable texture, refuse to match. */
+    val lowTextureEdge: Double = 2.0,
+    /** Pinned-chrome threshold as a fraction of the pair's median row delta. */
+    val pinnedRelativeThreshold: Double = 0.35,
+    /** Cap on chrome per side, to avoid classifying an unmoved frame as chrome. */
+    val chromeMaxFraction: Double = 0.25,
+    /** Search band around a supplied hint. */
+    val hintTolerance: Double = 0.35,
+) {
+    /** Minimum overlap for a content height [h]. */
+    fun overlapMin(h: Int): Int = maxOf(overlapMinAbs, Math.round(h * overlapMinFraction).toInt())
+}

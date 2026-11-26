@@ -1,0 +1,21 @@
+{
+  "source": "testdata/post_a (real adb capture, X post detail, 1080x2400)",
+  "crop": {
+    "x0": 300,
+    "width": 240,
+    "rows": [
+      0,
+      2400
+    ]
+  },
+  "note": "full row resolution so shifts are exact; width cropped to keep the fixture small",
+  "true_shifts": [
+    799,
+    802,
+    803,
+    801
+  ],
+  "skip_top": 0,
+  "skip_bottom": 242,
+  "frame_height": 2400
+}

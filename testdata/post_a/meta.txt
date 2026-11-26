@@ -1,0 +1,12 @@
+post=post_a
+package=com.twitter.android
+activity=com.twitter.android/com.x.android.main.MainActivity
+step=760
+swipe=540 1320 540 560 900
+screens=5
+capped=true
+settle_ms=1300
+note=post detail page. Step 760px over 900ms: a 300ms flick keeps flinging ~1s and travels ~2000px, leaving consecutive screens with zero overlap. 1.3s settle after each swipe. Content continues past screen 5, so capped=true. Measured S = 799/802/803/801.
+captured=2026-11-26T13:20
+resolution=1080x2400
+nav_px=242

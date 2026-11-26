@@ -1,0 +1,5 @@
+scenario=low_texture
+expect=unreliable
+expect_reliable=false
+desc=near-uniform screen: no texture to align on, must refuse rather than guess
+source=synthetic
