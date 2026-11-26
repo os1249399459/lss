@@ -74,3 +74,14 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
 }
+
+// The existing CI pipeline runs exactly one Gradle command: `assembleDebug`.
+// That compiles the core module but never runs its tests, so a green build said
+// nothing about the stitcher. Hooking the core test task into assembleDebug makes
+// the pipeline that already exists verify the algorithm too, without touching
+// .github/workflows (which this project does not modify).
+//
+// A failing core test now fails the build: that is the point.
+tasks.matching { it.name == "assembleDebug" || it.name == "assembleRelease" }.configureEach {
+    dependsOn(":core:test")
+}
