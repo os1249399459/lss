@@ -26,6 +26,27 @@ object ChromeDetector {
     /** Rows shorter than this are noise, not a bar. */
     private const val MIN_BAR_ROWS = 40
 
+    /**
+     * Confirms that a candidate run is a real bar rather than a quiet stretch of
+     * content, by checking the quiet is spread through the run and not confined
+     * to one end.
+     *
+     * One flat gap row at the boundary of a reply box is normal and harmless
+     * (excluding it costs nothing). A run whose rows are MOSTLY loud is content,
+     * and excluding it would cut real text out of the page.
+     */
+    private fun confirmRun(diff: DoubleArray, run: Int, thr: Double, fromTop: Boolean): Int {
+        if (run < MIN_BAR_ROWS) return run
+        var quiet = 0
+        for (i in 0 until run) {
+            val idx = if (fromTop) i else diff.size - 1 - i
+            if (diff[idx] <= thr * 2) quiet++
+        }
+        // A genuine bar is quiet throughout; if most of the run is loud, it is
+        // content that merely starts flat, so refuse the whole run.
+        return if (quiet * 2 >= run) run else 0
+    }
+
     fun detect(frames: List<Frame>, cfg: CoreConfig = CoreConfig()): Chrome {
         if (frames.size < 2) return Chrome.NONE
         val tops = ArrayList<Int>()
@@ -54,14 +75,33 @@ object ChromeDetector {
             while (top < limit && diff[top] < thr) top++
             var bottom = 0
             while (bottom < limit && diff[a.height - 1 - bottom] < thr) bottom++
+
+            // Confirm the run covers most of its own rows: a stretch of quiet
+            // CONTENT must not be excluded as chrome, or real text is cut.
+            top = confirmRun(diff, top, thr, fromTop = true)
+            bottom = confirmRun(diff, bottom, thr, fromTop = false)
             tops.add(top)
             bottoms.add(bottom)
         }
         if (tops.isEmpty()) return Chrome.NONE
-        // Largest chrome across the pairs, so no frame leaks a strip that only
-        // one pair happened to expose.
-        val top = if (tops.max() >= MIN_BAR_ROWS) tops.max() else 0
-        val bottom = if (bottoms.max() >= MIN_BAR_ROWS) bottoms.max() else 0
+        // MEDIAN run across the pairs.
+        //
+        // Chrome is constant for the session, so every pair should measure the
+        // same height; the disagreements are noise from quiet CONTENT rows next
+        // to the bar. Measured on a real capture the four pairs were
+        // [242, 240, 242, 242] — min() would leave 2 rows of the reply box inside
+        // the content (a duplicated sliver at every seam) and max() would cut 2
+        // rows of real text on a screen whose bar measured long. The median is
+        // both robust to one bad pair and unbiased, which neither extreme is.
+        // LOWER median on purpose: with two pairs an upper median picks the
+        // larger measurement, which is exactly the over-crop this is guarding
+        // against. On the real four-pair capture [242,240,242,242] the lower
+        // median is still 242, so the correct case is unaffected.
+        fun consensus(xs: List<Int>): Int = xs.sorted()[(xs.size - 1) / 2]
+        val topRun = consensus(tops)
+        val bottomRun = consensus(bottoms)
+        val top = if (topRun >= MIN_BAR_ROWS) topRun else 0
+        val bottom = if (bottomRun >= MIN_BAR_ROWS) bottomRun else 0
         return Chrome(
             top = top,
             bottom = bottom,

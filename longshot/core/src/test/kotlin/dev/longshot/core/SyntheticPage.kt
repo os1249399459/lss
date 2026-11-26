@@ -21,10 +21,14 @@ class SyntheticPage(
         val rnd = java.util.Random(seed)
         rows = IntArray(width * totalRows)
         var y = 0
+        var lineHeight = 24
+        var gap = 12
         while (y < totalRows) {
-            // Each "text line" is 24 rows of runs with a 12-row gap between them.
-            val lineHeight = 24
-            val isGap = y % (lineHeight + 12) >= lineHeight
+            // Line heights and gaps VARY. A fixed period would make the page
+            // self-similar every ~36 rows, so several shifts would score almost
+            // equally and "recover the exact shift" would be testing the fixture's
+            // periodicity, not the matcher. Real text has no exact period.
+            val isGap = y % (lineHeight + gap) >= lineHeight
             val runValues = IntArray(width)
             if (isGap) {
                 java.util.Arrays.fill(runValues, 26)
@@ -41,6 +45,10 @@ class SyntheticPage(
             }
             System.arraycopy(runValues, 0, rows, y * width, width)
             y++
+            if (y % (lineHeight + gap) == 0) {
+                lineHeight = 20 + rnd.nextInt(11)      // 20..30
+                gap = 8 + rnd.nextInt(11)              // 8..18
+            }
         }
     }
 
@@ -66,6 +74,15 @@ class SyntheticPage(
         return Frame(width, screenRows, data)
     }
 
+    /**
+     * Content of the pinned bottom bar.
+     *
+     * Deliberately textured (a repeating gradient) rather than a flat fill: a
+     * flat bar looks exactly like an inter-line gap in the page above it, so a
+     * run-length detector cannot tell where the bar starts and the test would be
+     * measuring the fixture's ambiguity rather than the detector. A real reply
+     * box is textured too (icons, avatars, a blurred backdrop).
+     */
     private fun chromeValue(x: Int, y: Int): Int =
-        if (y < 6) 230 else 150 + (x % 7) * 8
+        if (y < 6) 230 else 90 + ((x + y * 3) % 11) * 9
 }

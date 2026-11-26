@@ -107,9 +107,17 @@ class OverlapMatcher(private val cfg: CoreConfig = CoreConfig()) {
         val secondFull = refined.getOrNull(1)?.first ?: Double.POSITIVE_INFINITY
         val ambiguous = secondFull < bestFull * cfg.minAmbiguityGap
 
-        val ok = conf <= cfg.maxConfidenceRatio && !ambiguous
+        // A winner sitting at the top of the legal search range means the REAL
+        // shift is probably beyond the overlap budget (S so large that O < O_MIN).
+        // Returning the best still-legal shift there produces a confident, wrong
+        // answer and a 2-4 px seam, so it is reported as unreliable instead.
+        // Only meaningful without a hint, where the bound is the budget itself.
+        val atUpperBound = hint <= 0 && bestShift >= hi * d - d
+
+        val ok = conf <= cfg.maxConfidenceRatio && !ambiguous && !atUpperBound
         val reason = when {
             ok -> "accepted"
+            atUpperBound -> "shift_exceeds_overlap_budget(S>=${hi * d},O<${cfg.overlapMin(h)})"
             ambiguous -> "ambiguous(second/best=%.2f)".format(secondFull / maxOf(bestFull, 1e-9))
             else -> "weak_match(conf=%.2f>%.2f)".format(conf, cfg.maxConfidenceRatio)
         }

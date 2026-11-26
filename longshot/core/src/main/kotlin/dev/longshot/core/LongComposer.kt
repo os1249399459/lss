@@ -39,13 +39,22 @@ class LongComposer(
         maxScreens: Int = 5,
         forceMarker: Boolean = false,
         markerText: String = "TRUNCATED AT 5 SCREENS",
+        /** True when the page visibly continues past the last captured screen. */
+        contentContinues: Boolean = false,
     ): Stitched {
         require(frames.isNotEmpty()) { "no frames" }
         require(frames.all { it.width == width }) { "frames must share width $width" }
 
         val used = frames.take(maxScreens)
         val pairs = matches.take(maxScreens - 1)
-        val truncated = frames.size > maxScreens || forceMarker
+        // Two different reasons to truncate, and both must mark:
+        // 1. more captures existed than the cap allows;
+        // 2. exactly `maxScreens` were captured and the page still had content —
+        //    the cap, not the end of the post, is what stopped us. Without this
+        //    the 5-screen limit would silently look like a complete post.
+        val truncated = frames.size > maxScreens ||
+            (frames.size == maxScreens && contentContinues) ||
+            forceMarker
 
         val notes = ArrayList<String>()
         val rowsPerFrame = ArrayList<Int>()

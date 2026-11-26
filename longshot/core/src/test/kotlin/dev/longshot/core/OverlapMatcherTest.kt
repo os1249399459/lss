@@ -35,11 +35,26 @@ class OverlapMatcherTest {
         // 806 is not a multiple of 4: the coarse pass lands on 804 and the
         // full-resolution refine must recover the real row. Without this the
         // stitcher is off by two rows on every seam of a real capture.
-        val a = page.frame(0, screenRows)
-        val b = page.frame(806, screenRows)
+        //
+        // Taller frame on purpose: on a 900-row frame, S=806 leaves 94 rows of
+        // overlap, below O_MIN=96, so the shift is illegal by construction and a
+        // correct matcher MUST reject it. 1200 rows leaves 394.
+        val tall = SyntheticPage()
+        val a = tall.frame(0, 1200)
+        val b = tall.frame(806, 1200)
         val m = matcher.match(a, b)
         assertTrue(m.reason, m.accepted)
         assertEquals(806, m.shift)
+        assertEquals(1200 - 806, m.overlap)
+    }
+
+    @Test
+    fun `shift leaving less than the minimum overlap is refused, not clamped`() {
+        // Same arithmetic as the test above, on a short frame: 900 - 806 = 94 < 96.
+        val a = page.frame(0, screenRows)
+        val b = page.frame(806, screenRows)
+        val m = matcher.match(a, b)
+        assertFalse("S=806 on a 900-row frame leaves only 94 rows of overlap", m.accepted)
     }
 
     @Test

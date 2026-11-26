@@ -152,4 +152,20 @@ class LongComposerTest {
         assertFalse(out.truncated)
         assertTrue(out.notes.any { it.contains("kept_whole") })
     }
+
+    @Test
+    fun `exactly five screens with more content is marked truncated`() {
+        val offsets = IntArray(5) { it * 400 }
+        val (frames, matches) = session(offsets)
+        // Same five frames, two different truths about the page.
+        val complete = LongComposer(width).compose(frames, matches, Chrome.NONE, maxScreens = 5)
+        assertFalse("no evidence of more content -> not truncated", complete.truncated)
+
+        val capped = LongComposer(width).compose(
+            frames, matches, Chrome.NONE, maxScreens = 5, contentContinues = true,
+        )
+        assertTrue("cap hit with content remaining -> truncated", capped.truncated)
+        assertEquals(complete.contentRows, capped.contentRows)
+        assertEquals(complete.height + TruncationMarker.HEIGHT, capped.height)
+    }
 }

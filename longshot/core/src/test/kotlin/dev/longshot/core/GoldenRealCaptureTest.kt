@@ -94,6 +94,9 @@ class GoldenRealCaptureTest {
             matches = matches,
             chrome = chrome,
             maxScreens = 5,
+            // The capture step verified a 6th screen had new content (mae 26.0
+            // against screen 5), so the cap is what stopped this session.
+            contentContinues = true,
         )
         // 2158 + 799 + 802 + 803 + 801
         assertEquals(5363, out.contentRows)

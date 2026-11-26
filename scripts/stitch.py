@@ -177,8 +177,20 @@ def detect_pinned(frames: list[np.ndarray], cfg: Config) -> tuple[int, int, dict
         bottoms.append(bottom)
     if not tops:
         return 0, 0, {}
-    top = max(tops) if max(tops) >= 40 else 0
-    bottom = max(bottoms) if max(bottoms) >= 40 else 0
+    # MEDIAN run across pairs. Chrome is constant for the session, so the real
+    # capture measured [242, 240, 242, 242]: min() leaves 2 rows of the reply box
+    # inside the content (a duplicated sliver at every seam) and max() cuts 2 rows
+    # of real text when one pair measures long. The median is robust to one bad
+    # pair without being biased to either extreme.
+    # LOWER median: with two pairs an upper median takes the larger measurement,
+    # which is the over-crop this guards against. On the real four-pair capture
+    # [242,240,242,242] the lower median is still 242.
+    def consensus(xs):
+        return sorted(xs)[(len(xs) - 1) // 2]
+
+    top_run, bottom_run = consensus(tops), consensus(bottoms)
+    top = top_run if top_run >= 40 else 0
+    bottom = bottom_run if bottom_run >= 40 else 0
     return top, bottom, {"runs_top": tops, "runs_bottom": bottoms}
 
 
@@ -284,9 +296,15 @@ def detect_overlap(prev: np.ndarray, nxt: np.ndarray, cfg: Config,
     second_full = refined[1][0] if len(refined) > 1 else float("inf")
     ambiguous = second_full < best_full * cfg.min_ambiguity_gap
 
-    ok = conf <= cfg.max_confidence_ratio and not ambiguous
+    # A winner at the top of the legal search range means the real shift is
+    # likely beyond the overlap budget; report it instead of returning a
+    # confident wrong shift that leaves a 2-4px seam.
+    at_bound = hint <= 0 and best_shift >= hi * d - d
+    ok = conf <= cfg.max_confidence_ratio and not ambiguous and not at_bound
     if ok:
         reason = "accepted"
+    elif at_bound:
+        reason = f"shift_exceeds_overlap_budget(S>={hi * d},O<{o_min})"
     elif ambiguous:
         reason = f"ambiguous(second/best={second_full / max(best_full, 1e-9):.2f})"
     else:
