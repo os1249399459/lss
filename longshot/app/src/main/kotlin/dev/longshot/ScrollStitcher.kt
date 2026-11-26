@@ -63,6 +63,9 @@ class ScrollStitcher(
      */
     private var pinnedTopPx = 0
 
+    /** Whether a top-bar measurement was accepted; stops re-measuring every frame. */
+    private var pinnedTopChecked = false
+
     /**
      * How far the injected gesture asked the content to move, in content px.
      *
@@ -109,6 +112,7 @@ class ScrollStitcher(
                 // Frame 1: keep the status bar so the top edge looks natural.
                 pinnedBottomPx = 0
                 pinnedTopPx = 0
+                pinnedTopChecked = false
                 val head = crop(scaled, 0, contentBottom)
                 allocIfNeeded(contentBottom)
                 compose(head, 0, 0)
@@ -123,9 +127,19 @@ class ScrollStitcher(
             // A bar pinned to the top is identical in both frames, so it adds a
             // constant to every correlation candidate and swamps the signal.
             // Measure it before aligning and leave it out of the comparison.
-            if (pinnedTopPx == 0) {
-                pinnedTopPx = detectPinnedTop(last, content)
-                if (pinnedTopPx > 0) Log.d(TAG, "pinned top bar: ${pinnedTopPx}px")
+            //
+            // Only attempt this once, and only from a frame pair that actually
+            // moved: comparing two identical frames would mark the whole screen
+            // as pinned (see detectPinnedTop).
+            if (pinnedTopPx == 0 && !pinnedTopChecked) {
+                val probe = detectPinnedTop(last, content)
+                if (probe > 0) {
+                    pinnedTopPx = probe
+                    pinnedTopChecked = true
+                    Log.d(TAG, "pinned top bar: ${probe}px")
+                }
+                // If probe == 0 the frames likely did not move yet; retry on a
+                // later pair rather than latching a wrong value.
             }
 
             val m = align(last, content, pinnedTopPx)
@@ -232,6 +246,13 @@ class ScrollStitcher(
     /**
      * Height of a region pinned to the top: rows that are identical in both
      * frames starting at row 0. An app bar or sticky header sits there.
+     *
+     * Guarded against the case that produced `pinned top bar: 2151px`: if the
+     * scroll had not started yet, both frames are identical, every row matches,
+     * and the "pinned bar" swallows the whole screen — after which align() has
+     * nothing left to compare and rejects every frame as too small. A pinned
+     * band is therefore only accepted when it is a plausible fraction of the
+     * frame, and never cached when it is not.
      */
     private fun detectPinnedTop(a: Bitmap, b: Bitmap): Int {
         val w = a.width
@@ -249,9 +270,9 @@ class ScrollStitcher(
             same++
             y++
         }
-        return if (same >= MIN_PINNED_ROWS) same else 0
+        val cap = (limit * MAX_PINNED_TOP_FRACTION).toInt()
+        return if (same >= MIN_PINNED_ROWS && same <= cap) same else 0
     }
-
     /**
      * The first frame was written before the pinned bar was known. Rebuild the
      * output without its bottom [pinnedBottomPx] rows.
@@ -461,7 +482,10 @@ class ScrollStitcher(
             same++
             y--
         }
-        return if (same >= MIN_PINNED_ROWS) same else 0
+        // Same guard as detectPinnedTop: a run that reaches the top of the
+        // frame means the frames were identical, not that a bar is pinned.
+        val cap = (limit * MAX_PINNED_TOP_FRACTION).toInt()
+        return if (same >= MIN_PINNED_ROWS && same <= cap) same else 0
     }
 
     companion object {
@@ -495,6 +519,12 @@ class ScrollStitcher(
 
         /** A run at least this tall at the bottom is a pinned bar, not noise. */
         private const val MIN_PINNED_ROWS = 80
+
+        /**
+         * A "pinned" band larger than this fraction of the frame is not a bar:
+         * the two frames were identical, so the detector matched everything.
+         */
+        private const val MAX_PINNED_TOP_FRACTION = 0.45f
 
         /** Safety cap on the stitched image. */
         private const val MAX_HEIGHT = 16000
