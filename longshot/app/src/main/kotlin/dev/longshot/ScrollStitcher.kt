@@ -41,6 +41,18 @@ class ScrollStitcher(
     var stitchedHeight = 0
         private set
 
+    /**
+     * How far the injected gesture asked the content to move, in screen px.
+     *
+     * Periodic content (chat rows, comment lists) matches equally well at
+     * every repeat, so the pixel matcher alone cannot tell which match is
+     * real. The gesture distance is the tiebreaker: injected swipes move the
+     * content by roughly what was asked, so among equally scoring candidates
+     * the one nearest this value is the correct one. Set to a negative value
+     * to disable.
+     */
+    var expectedScrollPx: Int = -1
+
     val isFull: Boolean
         get() = stitchedHeight >= MAX_HEIGHT
 
@@ -79,69 +91,18 @@ class ScrollStitcher(
 
             val ph = prev.size
 
-            // A band cut blindly from the very bottom can land on a solid
-            // background, which matches everywhere and yields a garbage
-            // offset. Pick the lowest band that actually has some texture.
-            val templateStart = chooseTemplateStart(prev)
-            if (templateStart < 0) return false
-
-            // Content moves up when scrolling down, so the band can only be at
-            // or above its previous position. A little slack absorbs overscroll.
-            val searchMax = min(templateStart + SEARCH_SLACK, ch - TEMPLATE_H)
-            var bestRow = -1
-            var bestDiff = Long.MAX_VALUE
-            val diffs = LongArray(searchMax + 1)
-
-            for (r in 0..searchMax) {
-                var diff = 0L
-                var rows = 0
-                var y = 0
-                while (y < TEMPLATE_H) {
-                    val a = prev[templateStart + y]
-                    val b = luma[r + y]
-                    for (c in a.indices) diff += abs(a[c] - b[c])
-                    rows++
-                    y += ROW_STEP
-                }
-                val norm = diff / (rows * COLS)
-                diffs[r] = norm
-                if (norm < bestDiff) {
-                    bestDiff = norm
-                    bestRow = r
-                }
-            }
-
-            if (bestRow < 0 || bestDiff > MATCH_THRESHOLD) {
-                Log.d(TAG, "rejected: no confident match (bestDiff=$bestDiff)")
-                return false
-            }
-
-            // The band still matches its own old position => nothing moved.
-            if (templateStart <= searchMax && diffs[templateStart] <= bestDiff + STATIC_MARGIN) {
-                Log.d(TAG, "rejected: screen is static")
-                return false
-            }
-
-            // Repetitive content (chat bubbles, list rows) can match in many
-            // places. Demand that the winner clearly beats every alternative
-            // that is not adjacent to it.
-            var secondBest = Long.MAX_VALUE
-            for (r in 0..searchMax) {
-                if (abs(r - bestRow) > ADJACENCY_PX && diffs[r] < secondBest) secondBest = diffs[r]
-            }
-            if (secondBest != Long.MAX_VALUE && secondBest - bestDiff < UNIQUENESS_MARGIN) {
-                Log.d(TAG, "rejected: ambiguous match on repetitive content")
-                return false
-            }
-
-            val scrolled = templateStart - bestRow
-            if (scrolled < MIN_SCROLL) {
-                Log.d(TAG, "rejected: scrolled only $scrolled px")
+            // A single band cut from the bottom is unreliable: it can land on a
+            // pinned footer, an input bar, or a repeated list row. Scan bands
+            // upward and take the first one that matches unambiguously, so a
+            // static bottom element cannot abort an otherwise good capture.
+            val match = findMatch(prev, luma, ch)
+            if (match == null) {
+                Log.d(TAG, "rejected: no confident unique match in any band")
                 return false
             }
 
             // Row in the new frame that corresponds to the previous frame's bottom.
-            val newStart = bestRow + (ph - templateStart)
+            val newStart = match.bestRow + (ph - match.templateStart)
             if (newStart >= ch) return false
 
             val piece = crop(scaled, contentTop + newStart, ch - newStart)
@@ -183,6 +144,94 @@ class ScrollStitcher(
         Canvas(out).drawBitmap(src, 0f, -top.toFloat(), null)
         return out
     }
+
+    /**
+     * Finds a band of the previous frame that moved by a plausible amount in
+     * [luma], and returns where it landed.
+     *
+     * Two failure modes are handled here rather than by bail-out:
+     *  - a band pinned to the bottom (footer, input bar) never moves, so it is
+     *    skipped instead of being read as "the screen is static";
+     *  - periodic content gives several equally good matches, so a candidate
+     *    is only accepted if the winner beats non-adjacent alternatives.
+     *
+     * The static test is positional (`bestRow` vs `templateStart`), not a
+     * comparison of diff values: on repetitive content the self-position and
+     * the true position can both score ~0, and comparing scores would reject
+     * a perfectly good scroll.
+     */
+    private fun findMatch(
+        prev: Array<IntArray>,
+        luma: Array<IntArray>,
+        contentH: Int
+    ): Match? {
+        var start = chooseTemplateStart(prev)
+        var tries = 0
+        while (start >= 0 && tries < MAX_BANDS) {
+            tries++
+            val searchMax = min(start + SEARCH_SLACK, contentH - TEMPLATE_H)
+            if (searchMax >= 0) {
+                val diffs = LongArray(searchMax + 1)
+                var bestRow = -1
+                var bestDiff = Long.MAX_VALUE
+                for (r in 0..searchMax) {
+                    var diff = 0L
+                    var rows = 0
+                    var y = 0
+                    while (y < TEMPLATE_H) {
+                        val a = prev[start + y]
+                        val b = luma[r + y]
+                        for (c in a.indices) diff += abs(a[c] - b[c])
+                        rows++
+                        y += ROW_STEP
+                    }
+                    val norm = diff / (rows * COLS)
+                    diffs[r] = norm
+                    if (norm < bestDiff) {
+                        bestDiff = norm
+                        bestRow = r
+                    }
+                }
+
+                if (bestRow >= 0 && bestDiff <= MATCH_THRESHOLD) {
+                    // Nothing moved *for this band*: it is pinned (footer/input
+                    // bar). Try a band higher up instead of ending the capture.
+                    val moved = abs(start - bestRow) >= MIN_SCROLL
+                    if (moved) {
+                        // Collect every candidate that is as good as the winner.
+                        // On periodic content there are several; a single one
+                        // means the match is already unique.
+                        val rivals = ArrayList<Int>()
+                        for (r in 0..searchMax) {
+                            if (abs(r - bestRow) > ADJACENCY_PX &&
+                                diffs[r] <= bestDiff + UNIQUENESS_MARGIN
+                            ) {
+                                rivals.add(r)
+                            }
+                        }
+                        if (rivals.isEmpty()) return Match(start, bestRow)
+
+                        // Ambiguous by pixels. Break the tie with the distance the
+                        // gesture actually asked for, which repeat cycles cannot fake.
+                        val expected = expectedScrollPx
+                        if (expected > 0) {
+                            val pick = rivals.minBy { abs((start - it) - expected) }
+                            val err = abs((start - pick) - expected)
+                            if (err <= EXPECTED_SCROLL_TOLERANCE) {
+                                Log.d(TAG, "band@$start ambiguous, gesture tiebreak -> $pick")
+                                return Match(start, pick)
+                            }
+                        }
+                        Log.d(TAG, "band@$start ambiguous (${rivals.size} rivals, no tiebreak)")
+                    }
+                }
+            }
+            start -= TEMPLATE_H / 2
+        }
+        return null
+    }
+
+    private data class Match(val templateStart: Int, val bestRow: Int)
 
     /**
      * Picks the lowest band whose vertical luma activity is high enough to
@@ -250,17 +299,20 @@ class ScrollStitcher(
         /** Mean per-sample luma difference above which a match is not trusted. */
         private const val MATCH_THRESHOLD = 6L
 
-        /** If the self-position is within this of the best, nothing moved. */
-        private const val STATIC_MARGIN = 2L
-
         /** The winner must beat non-adjacent alternatives by at least this. */
         private const val UNIQUENESS_MARGIN = 3L
+
+        /** How far the real movement may differ from the requested gesture distance. */
+        private const val EXPECTED_SCROLL_TOLERANCE = 120
 
         /** Matches within this many pixels of the winner count as the same match. */
         private const val ADJACENCY_PX = 16
 
         /** Below this, treat the movement as noise rather than a scroll. */
         private const val MIN_SCROLL = 8
+
+        /** How many bands to try before giving up on a frame. */
+        private const val MAX_BANDS = 8
 
         private const val MIN_TEMPLATE_ACTIVITY = 4L
 

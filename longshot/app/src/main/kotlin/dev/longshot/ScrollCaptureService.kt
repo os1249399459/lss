@@ -141,6 +141,11 @@ class ScrollCaptureService : AccessibilityService() {
             statusBarPx = systemDimen("status_bar_height"),
             navBarPx = systemDimen("navigation_bar_height")
         )
+        // How far a swipe moves the content. Used only to break ties when
+        // repetitive content matches at several offsets; it does not decide
+        // the geometry by itself.
+        stitcher.expectedScrollPx =
+            ((SCROLL_START_FRAC - SCROLL_END_FRAC) * dm.heightPixels).toInt()
         cancelled = false
         var framesDone = 0
 
@@ -155,7 +160,21 @@ class ScrollCaptureService : AccessibilityService() {
             }
         }
 
-        fun step(framesLeft: Int) {
+        fun scrollNext(framesLeft: Int) {
+            mainHandler.post {
+                scrollDown { scrolled ->
+                    if (!scrolled) {
+                        finish()
+                    } else {
+                        // Let the scroll settle before grabbing the next frame,
+                        // otherwise the capture catches mid-animation content.
+                        mainHandler.postDelayed({ step(framesLeft - 1) }, SETTLE_DELAY_MS)
+                    }
+                }
+            }
+        }
+
+        fun step(framesLeft: Int, retriesLeft: Int = MATCH_RETRIES) {
             if (cancelled) { finish(); return }
             mainHandler.post { CaptureNotifier.progress(this, framesDone + 1, maxFrames) }
             takeShotWithRetry(RETRY_ATTEMPTS) { frame ->
@@ -175,22 +194,26 @@ class ScrollCaptureService : AccessibilityService() {
                 val added = stitcher.offer(frame)
                 frame.recycle()
                 framesDone++
-                if (!added || framesLeft <= 1 || stitcher.isFull) {
-                    // !added means the screen did not move — we are at the
-                    // bottom, or this view does not scroll.
-                    finish()
+                if (added) {
+                    if (framesLeft <= 1 || stitcher.isFull) {
+                        finish()
+                        return@takeShotWithRetry
+                    }
+                    scrollNext(framesLeft)
                     return@takeShotWithRetry
                 }
-                mainHandler.post {
-                    scrollDown { scrolled ->
-                        if (!scrolled) {
-                            finish()
-                        } else {
-                            // Let the scroll settle before grabbing the next frame,
-                            // otherwise the capture catches mid-animation content.
-                            mainHandler.postDelayed({ step(framesLeft - 1) }, SETTLE_DELAY_MS)
-                        }
-                    }
+
+                // The frame did not match. That is either the real bottom (the
+                // screen no longer moves) or a transient: mid-fling animation,
+                // a lazy-loaded row shifting the layout, or a dialog. Ending the
+                // capture on the first miss silently turns a long capture into a
+                // single screen, so re-grab before believing it.
+                if (retriesLeft > 0) {
+                    Log.d(TAG, "frame not matched, retry ${MATCH_RETRIES - retriesLeft + 1}")
+                    mainHandler.postDelayed({ step(framesLeft, retriesLeft - 1) }, MATCH_RETRY_DELAY_MS)
+                } else {
+                    Log.d(TAG, "frame not matched after retries — treating as end of content")
+                    finish()
                 }
             }
         }
@@ -212,8 +235,8 @@ class ScrollCaptureService : AccessibilityService() {
     private fun scrollDown(onDone: (Boolean) -> Unit) {
         val dm = resources.displayMetrics
         val x = dm.widthPixels * 0.5f
-        val yStart = dm.heightPixels * 0.72f
-        val yEnd = dm.heightPixels * 0.30f
+        val yStart = dm.heightPixels * SCROLL_START_FRAC
+        val yEnd = dm.heightPixels * SCROLL_END_FRAC
 
         val movePath = Path().apply {
             moveTo(x, yStart)
@@ -310,5 +333,13 @@ class ScrollCaptureService : AccessibilityService() {
         private const val SETTLE_DELAY_MS = 550L
         private const val SCROLL_MOVE_MS = 600L
         private const val SCROLL_HOLD_MS = 150L
+
+        /** Re-grabs allowed when a frame fails to match before believing it is the bottom. */
+        private const val MATCH_RETRIES = 3
+        private const val MATCH_RETRY_DELAY_MS = 700L
+
+        /** Swipe start/end as a fraction of screen height; the delta is the scroll distance. */
+        private const val SCROLL_START_FRAC = 0.72f
+        private const val SCROLL_END_FRAC = 0.30f
     }
 }
