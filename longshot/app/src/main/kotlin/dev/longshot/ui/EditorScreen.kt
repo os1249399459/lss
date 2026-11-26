@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -133,7 +134,9 @@ fun EditorScreen(
                     // by the log) but measured to zero height inside this scrolling
                     // column, so nothing was drawn. A plain Button always has an
                     // intrinsic height.
-                    for (e in allowed) {
+                    Box(Modifier.fillMaxWidth().height(56.dp)) {
+                      Row(Modifier.fillMaxSize()) {
+                        for (e in allowed) {
                         val label = if (e == CropEdge.Top) "Edit TOP line" else "Edit BOTTOM line"
                         val isActive = e == edge
                         val onClick = { viewModel.setActiveEdge(e) }
@@ -148,7 +151,14 @@ fun EditorScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             ) { Text(label, maxLines = 1) }
                         }
+                        }
+                      }
                     }
+                    Text(
+                        "MARKER-BEFORE-CROP-EDITOR",
+                        color = Color.Red,
+                        fontWeight = FontWeight.Bold,
+                    )
                     CropLineEditor(
                         bitmap = s.bitmap,
                         top = s.keep.top,
