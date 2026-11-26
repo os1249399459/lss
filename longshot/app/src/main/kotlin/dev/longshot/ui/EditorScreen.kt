@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -101,34 +102,51 @@ fun EditorScreen(
             if (active >= 0) {
                 val s = state.screens.getOrNull(active)
                 if (s != null) {
-                    Text("Screen ${active + 1}", fontWeight = FontWeight.SemiBold)
+                    android.util.Log.i(
+                        "EditorUi",
+                        "active=$active allowed=$allowed edge=$state.activeEdge",
+                    )
+                    Card(Modifier.fillMaxWidth()) {
+                        Text(
+                            "Screen ${active + 1} — choose the line to drag",
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(8.dp),
+                        )
+                    }
                     // Which edges this screen may edit. The first screen's job is the
                     // top chrome (status bar, header); the last one's is the reply
                     // box. Offering both everywhere is what made "nearest line"
                     // ambiguous when both lines sat on the image edges.
-                    val allowed = buildSet {
-                        if (active == 0) add(CropEdge.Top)
-                        if (active == state.screens.lastIndex) add(CropEdge.Bottom)
-                        if (isEmpty()) {
-                            add(CropEdge.Top)
-                            add(CropEdge.Bottom)
-                        }
+                    val isFirst = active == 0
+                    val isLast = active == state.screens.lastIndex
+                    val allowed: Set<CropEdge> = when {
+                        isFirst && isLast -> setOf(CropEdge.Top, CropEdge.Bottom)
+                        isFirst -> setOf(CropEdge.Top)
+                        isLast -> setOf(CropEdge.Bottom)
+                        else -> setOf(CropEdge.Top, CropEdge.Bottom)
                     }
                     val edge = state.activeEdge.takeIf { allowed.contains(it) }
                         ?: allowed.first()
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (e in allowed) {
-                            val label = if (e == CropEdge.Top) "Top line" else "Bottom line"
-                            if (e == edge) {
-                                Button(
-                                    onClick = { viewModel.setActiveEdge(e) },
-                                    modifier = Modifier.weight(1f),
-                                ) { Text(label, maxLines = 1) }
-                            } else {
-                                OutlinedButton(
-                                    onClick = { viewModel.setActiveEdge(e) },
-                                    modifier = Modifier.weight(1f),
-                                ) { Text(label, maxLines = 1) }
+                    // Fixed-height card: a bare Row of weight(1f) buttons inside a
+                    // scroll column measured 0 px and never appeared on the device.
+                    Card(Modifier.fillMaxWidth().height(48.dp)) {
+                        Row(
+                            Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            for (e in allowed) {
+                                val label = if (e == CropEdge.Top) "Top line" else "Bottom line"
+                                if (e == edge) {
+                                    Button(
+                                        onClick = { viewModel.setActiveEdge(e) },
+                                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    ) { Text(label, maxLines = 1) }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = { viewModel.setActiveEdge(e) },
+                                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    ) { Text(label, maxLines = 1) }
+                                }
                             }
                         }
                     }
