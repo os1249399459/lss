@@ -91,6 +91,10 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    // Unit tests for the pure-JVM parts of the app module (string parity, seam
+    // dialog triggers). No Robolectric, no emulator: they read res/ XML directly.
+    testImplementation("junit:junit:4.13.2")
 }
 
 // The existing CI pipeline runs exactly one Gradle command: `assembleDebug`.
@@ -102,4 +106,8 @@ dependencies {
 // A failing core test now fails the build: that is the point.
 tasks.matching { it.name == "assembleDebug" || it.name == "assembleRelease" }.configureEach {
     dependsOn(":core:test")
+    // The app module's own unit tests were NOT running: only :core:test was hooked,
+    // so the i18n parity checks and the seam-dialog tests never executed on CI.
+    // testDebugUnitTest is the task that compiles and runs app/src/test.
+    dependsOn(":app:testDebugUnitTest")
 }
