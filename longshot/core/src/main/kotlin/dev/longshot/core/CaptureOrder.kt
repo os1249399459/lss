@@ -120,3 +120,49 @@ object CaptureOrder {
         return sb.toString()
     }
 }
+
+/**
+ * Order-then-cap, as one decision.
+ *
+ * The two steps belong together: the cap must be applied AFTER sorting, otherwise
+ * it keeps the first five the user happened to tap rather than the first five in
+ * time. Keeping it out of the Android view model is what makes the rule testable.
+ */
+object CaptureSession {
+
+    /** Result of preparing a pick for stitching. */
+    data class Prepared(
+        /** Items to stitch, already ordered and capped. */
+        val items: List<CaptureOrder.Item>,
+        /** How many were dropped by the cap; drives the persistent banner. */
+        val droppedByCap: Int,
+        val orderSource: CaptureOrder.Source,
+        val notes: List<String>,
+    ) {
+        val truncated: Boolean get() = droppedByCap > 0
+    }
+
+    /**
+     * @param maxScreens the hard cap (5 in the product)
+     * @param respectUserOrder keep the caller's order, e.g. frames out of a scroll
+     *   capture which are already in the one correct order
+     */
+    fun prepare(
+        picked: List<CaptureOrder.Item>,
+        maxScreens: Int = PostSession.MAX_SCREENS,
+        respectUserOrder: Boolean = false,
+    ): Prepared {
+        require(maxScreens > 0) { "maxScreens must be positive" }
+        val sorted = CaptureOrder.sort(picked, respectUserOrder)
+        val kept = sorted.items.take(maxScreens)
+        val dropped = sorted.items.size - kept.size
+        val notes = ArrayList(sorted.notes)
+        if (dropped > 0) notes.add("cap_dropped: $dropped of ${sorted.items.size}")
+        return Prepared(
+            items = kept,
+            droppedByCap = dropped,
+            orderSource = sorted.source,
+            notes = notes,
+        )
+    }
+}

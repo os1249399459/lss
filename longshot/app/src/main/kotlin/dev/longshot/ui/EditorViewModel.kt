@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.longshot.core.CaptureOrder
+import dev.longshot.core.CaptureSession
 import dev.longshot.core.EditResult
 import dev.longshot.core.Frame
 import dev.longshot.core.KeepRange
@@ -142,9 +143,9 @@ class EditorViewModel : ViewModel() {
         viewModelScope.launch {
             _state.value = _state.value.copy(busy = true)
 
-            // 1. Chronological order, unless the user already set one. Picking from
-            //    a grid gives 3-1-2 as often as 1-2-3, and stitching that looks like
-            //    a matcher bug.
+            // 1 + 2. Sort, then cap — in that order, or the cap would keep whichever
+            // five the user happened to tap first. CaptureSession owns that rule so
+            // it is tested rather than reimplemented here.
             val orderItems = screens.map {
                 CaptureOrder.Item(
                     id = it.id,
@@ -152,19 +153,15 @@ class EditorViewModel : ViewModel() {
                     displayName = it.displayName,
                 )
             }
-            val sorted = CaptureOrder.sort(orderItems, respectUserOrder)
+            val prepared = CaptureSession.prepare(
+                picked = orderItems,
+                maxScreens = PostSession.MAX_SCREENS,
+                respectUserOrder = respectUserOrder,
+            )
             val byId = screens.associateBy { it.id }
-            val ordered = sorted.items.mapNotNull { byId[it.id] }
-
-            // 2. The cap. Dropping screens is only legal because the UI shows a
-            //    persistent banner; the count is kept in state for it.
-            val kept = ordered.take(PostSession.MAX_SCREENS)
-            val dropped = ordered.size - kept.size
-            if (dropped > 0) {
-                Log.i(TAG, "cap_dropped $dropped of ${ordered.size} screens")
-            }
-            if (sorted.notes.isNotEmpty()) {
-                Log.i(TAG, "order source=${sorted.source} notes=${sorted.notes}")
+            val kept = prepared.items.mapNotNull { byId[it.id] }
+            if (prepared.notes.isNotEmpty()) {
+                Log.i(TAG, "order=${prepared.orderSource} notes=${prepared.notes}")
             }
 
             val built = withContext(Dispatchers.Default) {
@@ -180,7 +177,7 @@ class EditorViewModel : ViewModel() {
             _state.value = _state.value.copy(
                 screens = built.third,
                 busy = false,
-                droppedByCap = dropped,
+                droppedByCap = prepared.droppedByCap,
             )
             recompute()
         }
