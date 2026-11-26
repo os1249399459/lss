@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -102,10 +103,6 @@ fun EditorScreen(
             if (active >= 0) {
                 val s = state.screens.getOrNull(active)
                 if (s != null) {
-                    android.util.Log.i(
-                        "EditorUi",
-                        "active=$active allowed=$allowed edge=$state.activeEdge",
-                    )
                     Card(Modifier.fillMaxWidth()) {
                         Text(
                             "Screen ${active + 1} — choose the line to drag",
@@ -127,6 +124,10 @@ fun EditorScreen(
                     }
                     val edge = state.activeEdge.takeIf { allowed.contains(it) }
                         ?: allowed.first()
+                    android.util.Log.i(
+                        "EditorUi",
+                        "active=$active allowed=$allowed edge=$edge",
+                    )
                     // Fixed-height card: a bare Row of weight(1f) buttons inside a
                     // scroll column measured 0 px and never appeared on the device.
                     Card(Modifier.fillMaxWidth().height(48.dp)) {
