@@ -41,8 +41,8 @@ class ScrollStitcher(
     /** Previous frame, already cropped to the content area; reference for matching. */
     private var prev: Bitmap? = null
 
-    /** Row where the previous frame's content starts in the output. */
-    private var prevAnchor = 0
+    /** Output row just past everything written so far; where new content goes. */
+    private var nextFree = 0
 
     /**
      * Height in content px of a bottom strip that does not scroll — a reply
@@ -117,7 +117,7 @@ class ScrollStitcher(
                 allocIfNeeded(contentBottom)
                 compose(head, 0, 0)
                 head.recycle()
-                prevAnchor = 0
+                nextFree = contentBottom
                 prev = content
                 frameCount = 1
                 stitchedHeight = contentBottom
@@ -168,22 +168,25 @@ class ScrollStitcher(
                 }
             }
 
-            val dstTop = prevAnchor + m.shift
+            // The frame scrolled up by `shift`, so the top `shift` rows of it
+            // duplicate what is already in the output. Append only the rows
+            // below that, starting exactly where the previous frame ended, and
+            // stop before the pinned bottom bar.
             val useful = content.height - pinnedBottomPx
-            val rowsToWrite = useful - m.shift
-            if (rowsToWrite <= 0) {
+            val take = min(m.shift, useful - shift)
+            if (take <= 0) {
                 Log.d(TAG, "frame added nothing: shift=${m.shift} useful=$useful")
                 content.recycle()
                 return false
             }
-            grow(dstTop + rowsToWrite)
+            grow(nextFree + take)
 
-            composeTail(content, dstTop, m.shift, useful)
-            prevAnchor = dstTop
+            composeTail(content, nextFree, m.shift, take)
+            nextFree += take
             last.recycle()
             prev = content
             frameCount++
-            stitchedHeight = maxOf(stitchedHeight, dstTop + rowsToWrite)
+            stitchedHeight = nextFree
             return true
         } finally {
             if (scaled !== frame) scaled.recycle()
@@ -232,23 +235,22 @@ class ScrollStitcher(
     }
 
     /**
-     * Draws the part of [src] that is new relative to the previous frame.
+     * Appends the newly revealed rows of [src] at output row [dstTop].
      *
-     * The frame scrolled up by [shift], so the rows above `shift` are already
-     * in the output; content starts at output row `dstTop`. Rows past
-     * [usefulBottom] belong to a pinned bar and are dropped.
+     * The frame scrolled up by [shift], so src's row `shift` is the same
+     * content as the previous frame's top row, which is already in the output.
+     * [take] rows starting there are drawn; the source offset is therefore
+     * `dstTop - shift`.
      */
-    private fun composeTail(src: Bitmap, dstTop: Int, shift: Int, usefulBottom: Int) {
+    private fun composeTail(src: Bitmap, dstTop: Int, shift: Int, take: Int) {
         val c = canvas ?: return
-        val rows = usefulBottom - shift
-        if (rows <= 0) return
+        if (take <= 0) return
         val canvas = Canvas(c)
-        // Clip so the pinned bar at the bottom of the frame is not painted in.
         canvas.save()
-        canvas.clipRect(0, dstTop, targetW, dstTop + rows)
+        canvas.clipRect(0, dstTop, targetW, dstTop + take)
         canvas.drawBitmap(src, 0f, (dstTop - shift).toFloat(), null)
         canvas.restore()
-        canvasRows = maxOf(canvasRows, dstTop + rows)
+        canvasRows = maxOf(canvasRows, dstTop + take)
     }
 
     /**
@@ -310,17 +312,22 @@ class ScrollStitcher(
      * The first frame was written before the pinned bar was known. Rebuild the
      * output without its bottom [pinnedBottomPx] rows.
      */
+    /**
+     * The first frame was written before the pinned bar was known, and it
+     * included that bar at its bottom. Shorten the written region by the bar's
+     * height and pull [nextFree] back so the next frame is appended to real
+     * content rather than below the removed bar.
+     *
+     * No pixels need clearing: [stitch] only exports up to the written length,
+     * so the stale rows at the tail are never read.
+     */
     private fun trimPinnedFromOutput() {
-        val c = canvas ?: return
         if (pinnedBottomPx <= 0) return
-        val keep = c.height - pinnedBottomPx
+        val keep = nextFree - pinnedBottomPx
         if (keep <= 0) return
-        val trimmed = Bitmap.createBitmap(c, 0, 0, targetW, keep)
-        c.recycle()
-        canvas = trimmed
+        nextFree = keep
         canvasRows = min(canvasRows, keep)
-        stitchedHeight = maxOf(0, stitchedHeight - pinnedBottomPx)
-        prevAnchor = min(prevAnchor, keep - 1)
+        stitchedHeight = keep
     }
 
     private fun crop(src: Bitmap, top: Int, height: Int): Bitmap {
