@@ -131,6 +131,15 @@ class ScrollStitcher(
             // Only attempt this once, and only from a frame pair that actually
             // moved: comparing two identical frames would mark the whole screen
             // as pinned (see detectPinnedTop).
+            // Nothing moved between the two frames: the scroll gesture did not
+            // take effect. Report it as a rejection so the caller can retry the
+            // gesture, instead of accepting a 0px shift as a real frame.
+            if (framesIdentical(last, content)) {
+                Log.d(TAG, "frames identical — scroll did not move content")
+                content.recycle()
+                return false
+            }
+
             if (pinnedTopPx == 0 && !pinnedTopChecked) {
                 val probe = detectPinnedTop(last, content)
                 if (probe > 0) {
@@ -138,8 +147,6 @@ class ScrollStitcher(
                     pinnedTopChecked = true
                     Log.d(TAG, "pinned top bar: ${probe}px")
                 }
-                // If probe == 0 the frames likely did not move yet; retry on a
-                // later pair rather than latching a wrong value.
             }
 
             val m = align(last, content, pinnedTopPx)
@@ -148,6 +155,7 @@ class ScrollStitcher(
                 content.recycle()
                 return false
             }
+            Log.d(TAG, "frame ${frameCount + 1}: shift=${m.shift} overlap=${m.overlap} ${m.reason}")
 
             // A pinned bar does not move, so it survives the shift and lands in
             // every strip. Detect it once by asking which bottom rows are still
@@ -241,6 +249,31 @@ class ScrollStitcher(
         canvas.drawBitmap(src, 0f, (dstTop - shift).toFloat(), null)
         canvas.restore()
         canvasRows = maxOf(canvasRows, dstTop + rows)
+    }
+
+    /**
+     * Cheap check that two frames are the same picture. Used to distinguish
+     * "the scroll did nothing" from "the frames overlap by a known amount".
+     */
+    private fun framesIdentical(a: Bitmap, b: Bitmap): Boolean {
+        if (a.width != b.width || a.height != b.height) return false
+        val w = a.width
+        val pa = IntArray(w * a.height).also { a.getPixels(it, 0, w, 0, 0, w, a.height) }
+        val pb = IntArray(w * b.height).also { b.getPixels(it, 0, w, 0, 0, w, b.height) }
+        var diff = 0L
+        var n = 0L
+        var y = 0
+        while (y < a.height) {
+            val base = y * w
+            var x = 0
+            while (x < w) {
+                diff += abs(luma(pa[base + x]) - luma(pb[base + x]))
+                n++
+                x += 4
+            }
+            y += 4
+        }
+        return n > 0 && diff.toDouble() / n < IDENTICAL_FRAME_MAE
     }
 
     /**
@@ -525,6 +558,9 @@ class ScrollStitcher(
          * the two frames were identical, so the detector matched everything.
          */
         private const val MAX_PINNED_TOP_FRACTION = 0.45f
+
+        /** Mean luma difference under which two frames count as the same picture. */
+        private const val IDENTICAL_FRAME_MAE = 1.5
 
         /** Safety cap on the stitched image. */
         private const val MAX_HEIGHT = 16000

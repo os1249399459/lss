@@ -198,14 +198,28 @@ class ScrollCaptureService : AccessibilityService() {
                     return@takeShotWithRetry
                 }
 
-                // The frame did not match. That is either the real bottom (the
-                // screen no longer moves) or a transient: mid-fling animation,
-                // a lazy-loaded row shifting the layout, or a dialog. Ending the
-                // capture on the first miss silently turns a long capture into a
-                // single screen, so re-grab before believing it.
+                // The frame did not match. Two very different causes, and they
+                // need different responses:
+                //  - the gesture did not move anything (wrong window, list ate
+                //    the drag): re-grabbing an identical frame is useless, so
+                //    re-dispatch the scroll first;
+                //  - mid-animation or layout-shift transient: just grab again.
+                // Ending on the first miss silently turned long captures into
+                // single screens, so never give up immediately.
                 if (retriesLeft > 0) {
                     Log.d(TAG, "frame not matched, retry ${MATCH_RETRIES - retriesLeft + 1}")
-                    mainHandler.postDelayed({ step(framesLeft, retriesLeft - 1) }, MATCH_RETRY_DELAY_MS)
+                    mainHandler.postDelayed({
+                        scrollDown { scrolled ->
+                            if (scrolled) {
+                                mainHandler.postDelayed(
+                                    { step(framesLeft, retriesLeft - 1) },
+                                    SETTLE_DELAY_MS
+                                )
+                            } else {
+                                finish()
+                            }
+                        }
+                    }, MATCH_RETRY_DELAY_MS)
                 } else {
                     Log.d(TAG, "frame not matched after retries — treating as end of content")
                     finish()
