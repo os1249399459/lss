@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.longshot.core.CaptureOrder
 import dev.longshot.core.EditResult
 import dev.longshot.core.Frame
 import dev.longshot.core.KeepRange
@@ -42,7 +43,19 @@ data class EditorState(
      * information, delivered where it cannot be scrolled past.
      */
     val seamError: SeamError? = null,
+    /**
+     * How many picked screenshots the 5-screen cap discarded.
+     *
+     * Kept in state (not a toast) because the acceptance rule is a PERSISTENT
+     * banner: after a toast fades, a truncated result looks like the whole post.
+     */
+    val droppedByCap: Int = 0,
 ) {
+    /** Text for the persistent truncation banner, or null when nothing was cut. */
+    val truncationNotice: String?
+        get() = if (droppedByCap <= 0) null
+        else "Truncated at ${PostSession.MAX_SCREENS} screens. " +
+            "$droppedByCap picked screenshot(s) were not used."
     val atCap: Boolean get() = screens.size >= PostSession.MAX_SCREENS
     val canRemove: Boolean get() = screens.count { !it.removedForUi } > 1
 
@@ -112,27 +125,63 @@ class EditorViewModel : ViewModel() {
     )
 
     /**
-     * Loads screens. [topInsetPx] comes from the window insets on a device — the
-     * only reliable source for a status bar height; the bottom reply box is
-     * measured from the frames.
+     * Loads screens: sorts them, applies the 5-screen cap, and stitches.
+     *
+     * [topInsetPx] comes from the window insets on a device — the only reliable
+     * source for a status bar height; the bottom reply box is measured from frames.
+     *
+     * @param respectUserOrder true when the caller already ordered the rows, so the
+     *   automatic chronological sort must not override a manual decision
      */
-    fun load(screens: List<EditableScreen>, topInsetPx: Int = 0) {
+    fun load(
+        screens: List<EditableScreen>,
+        topInsetPx: Int = 0,
+        respectUserOrder: Boolean = false,
+    ) {
         if (screens.isEmpty()) return
         viewModelScope.launch {
             _state.value = _state.value.copy(busy = true)
+
+            // 1. Chronological order, unless the user already set one. Picking from
+            //    a grid gives 3-1-2 as often as 1-2-3, and stitching that looks like
+            //    a matcher bug.
+            val orderItems = screens.map {
+                CaptureOrder.Item(
+                    id = it.id,
+                    takenAtMillis = it.takenAtMillis,
+                    displayName = it.displayName,
+                )
+            }
+            val sorted = CaptureOrder.sort(orderItems, respectUserOrder)
+            val byId = screens.associateBy { it.id }
+            val ordered = sorted.items.mapNotNull { byId[it.id] }
+
+            // 2. The cap. Dropping screens is only legal because the UI shows a
+            //    persistent banner; the count is kept in state for it.
+            val kept = ordered.take(PostSession.MAX_SCREENS)
+            val dropped = ordered.size - kept.size
+            if (dropped > 0) {
+                Log.i(TAG, "cap_dropped $dropped of ${ordered.size} screens")
+            }
+            if (sorted.notes.isNotEmpty()) {
+                Log.i(TAG, "order source=${sorted.source} notes=${sorted.notes}")
+            }
+
             val built = withContext(Dispatchers.Default) {
-                val fs = screens.map { toFrame(it.bitmap) }
+                val fs = kept.map { toFrame(it.bitmap) }
                 frames = fs
                 val ed = RangeEditor(fs)
                 ed.seed(topInset = topInsetPx)
-                val own = screens.mapIndexed { i, s ->
-                    s.copy(keep = ed.rangeOf(i))
-                }
+                val own = kept.mapIndexed { i, s -> s.copy(keep = ed.rangeOf(i)) }
                 Triple(fs, ed, own)
             }
             editor = built.second
             frames = built.first
-            _state.value = _state.value.copy(screens = built.third, busy = false)
+            _state.value = _state.value.copy(
+                screens = built.third,
+                busy = false,
+                droppedByCap = dropped,
+            )
             recompute()
         }
     }

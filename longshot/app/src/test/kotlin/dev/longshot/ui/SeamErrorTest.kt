@@ -60,6 +60,25 @@ class SeamErrorTest {
     }
 
     @Test
+    fun `the missing-screen message tells the user what to do`() {
+        val e = SeamError.from(result(PairStatus.SuspectedMissingScreen))!!
+        assertTrue(
+            "must say a screen was missed: ${e.message}",
+            e.message.contains("No overlap found") && e.message.contains("missed a screen"),
+        )
+    }
+
+    @Test
+    fun `the unreliable message names video or animated GIF as the cause`() {
+        val e = SeamError.from(result(PairStatus.Unreliable))!!
+        assertTrue("must mention blur: ${e.message}", e.message.contains("blurry"))
+        assertTrue(
+            "must name videos/GIFs: ${e.message}",
+            e.message.contains("videos/animated GIFs"),
+        )
+    }
+
+    @Test
     fun `every failing status blocks, not just the two named in the spec`() {
         val failing = listOf(
             PairStatus.OverlapTooSmall,

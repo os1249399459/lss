@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import dev.longshot.ScrollCaptureService
+import dev.longshot.core.DecodeBudget
 import dev.longshot.core.KeepRange
 import dev.longshot.core.PostSession
 import kotlinx.coroutines.Dispatchers
@@ -115,24 +116,82 @@ class StitchActivity : ComponentActivity() {
         }
 
     private fun stitchPicked() {
-        // Cap BEFORE decoding: decoding a 6th 10 MB bitmap would be wasted memory,
-        // and the cap must be visible in the result (the editor marks it truncated
-        // because more screens were offered than it kept).
-        val offered = pickedUris.size
-        val uris = pickedUris.take(PostSession.MAX_SCREENS)
-        val droppedByCap = offered - uris.size
-        if (droppedByCap > 0) {
-            Log.i(EditorViewModel.TAG, "cap_dropped $droppedByCap of $offered screens")
-        }
+        // Read metadata for EVERY pick before anything is decoded: the sort needs
+        // the whole set, and the cap needs to know how many were offered so the UI
+        // can say so. Truncating first would hide both.
         lifecycleScope.launch {
-            val frames = withContext(Dispatchers.IO) {
-                uris.mapNotNull { decodeSampled(it) }
-            }
-            if (frames.isEmpty()) {
-                Log.w(EditorViewModel.TAG, "decode_failed count=${uris.size}")
+            val picked = withContext(Dispatchers.IO) { readMeta(pickedUris.toList()) }
+            if (picked.isEmpty()) {
+                Log.w(EditorViewModel.TAG, "pick_empty")
                 return@launch
             }
-            openEditor(frames)
+            // Pixel budget decided from HEADERS only, before any decode.
+            val plan = DecodeBudget.plan(picked.map { it.size })
+            Log.i(
+                EditorViewModel.TAG,
+                "decode_plan sample=${plan.sampleSize} reason=${plan.reason} " +
+                    "est_px=${plan.estimatedPixels}",
+            )
+            val decoded = withContext(Dispatchers.IO) {
+                picked.mapNotNull { meta ->
+                    decodeSampled(meta.uri, plan.sampleSize)?.let { bmp ->
+                        EditableScreen(
+                            id = meta.uri.toString(),
+                            bitmap = bmp,
+                            keep = KeepRange.FULL,
+                            takenAtMillis = meta.takenAtMillis,
+                            displayName = meta.displayName,
+                        )
+                    }
+                }
+            }
+            if (decoded.isEmpty()) {
+                Log.w(EditorViewModel.TAG, "decode_failed count=${picked.size}")
+                return@launch
+            }
+            viewModel.load(decoded, topInsetPx = statusBarHeightPx())
+        }
+    }
+
+    /** One picked image plus the metadata the sorter and the budget need. */
+    private data class PickedMeta(
+        val uri: Uri,
+        val displayName: String,
+        val takenAtMillis: Long,
+        val size: DecodeBudget.Size,
+    )
+
+    /**
+     * Reads each pick's name, timestamp and PIXEL SIZE without decoding it.
+     *
+     * `inJustDecodeBounds` makes BitmapFactory read the header only, so a 4K
+     * screenshot costs a few hundred bytes here instead of 33 MB.
+     */
+    private fun readMeta(uris: List<Uri>): List<PickedMeta> = uris.mapNotNull { uri ->
+        try {
+            var name = uri.lastPathSegment?.substringAfterLast('/') ?: "image"
+            var taken = 0L
+            contentResolver.query(uri, null, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val ni = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (ni >= 0) c.getString(ni)?.let { name = it }
+                    val di = c.getColumnIndex("date_modified")
+                    if (di >= 0 && !c.isNull(di)) taken = c.getLong(di) * 1000L
+                }
+            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            }
+            PickedMeta(
+                uri = uri,
+                displayName = name,
+                takenAtMillis = taken,
+                size = DecodeBudget.Size(bounds.outWidth, bounds.outHeight),
+            )
+        } catch (e: Exception) {
+            Log.w(EditorViewModel.TAG, "meta_failed ${e.javaClass.simpleName}")
+            null
         }
     }
 
@@ -147,12 +206,18 @@ class StitchActivity : ComponentActivity() {
     private fun openEditor(frames: List<Bitmap>) {
         val screens = frames.mapIndexed { i, bmp ->
             EditableScreen(
-                id = "screen%02d".format(i + 1),
+                id = "specimen%02d".format(i + 1),
                 bitmap = bmp,
                 keep = KeepRange.FULL,
+                // The captures are already in screen order; timestamps here are
+                // all but identical and would only add noise.
+                takenAtMillis = 0L,
+                displayName = "capture%02d".format(i + 1),
             )
         }
-        viewModel.load(screens, topInsetPx = statusBarHeightPx())
+        // respectUserOrder: these frames came out of the scroll capture in the one
+        // correct order. Sorting them by time would be sorting identical stamps.
+        viewModel.load(screens, topInsetPx = statusBarHeightPx(), respectUserOrder = true)
     }
 
     private fun statusBarHeightPx(): Int {
@@ -166,21 +231,19 @@ class StitchActivity : ComponentActivity() {
     }
 
     /**
-     * Decodes a screenshot downsampled to at most [MAX_EDGE] px on the long edge.
+     * Decodes a screenshot at the session-wide [sessionSample] factor.
      *
      * Five 1080x2400 ARGB bitmaps plus the output canvas is where an OOM comes
      * from. The matcher only needs row structure and the output is 1080 px wide,
      * so full resolution buys nothing.
      */
-    private fun decodeSampled(uri: Uri): Bitmap? = try {
+    private fun decodeSampled(uri: Uri, sessionSample: Int): Bitmap? = try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        var sample = 1
-        var longEdge = maxOf(bounds.outWidth, bounds.outHeight)
-        while (longEdge / 2 >= MAX_EDGE) {
-            longEdge /= 2
-            sample *= 2
-        }
+        // One factor for the whole session, decided by DecodeBudget from the headers.
+        // Mixing per-image factors would give the frames different widths, and the
+        // stitcher is width-locked.
+        val sample = sessionSample.coerceAtLeast(1)
         val opts = BitmapFactory.Options().apply {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -224,7 +287,6 @@ class StitchActivity : ComponentActivity() {
     }
 
     companion object {
-        private const val MAX_EDGE = 1440
 
         fun intent(context: android.content.Context): Intent =
             Intent(context, StitchActivity::class.java)

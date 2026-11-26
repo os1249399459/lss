@@ -17,6 +17,10 @@ data class EditableScreen(
     val keep: KeepRange,
     /** True once the user changed the range by hand. */
     val userEdited: Boolean = false,
+    /** MediaStore DATE_ADDED/DATE_MODIFIED in millis, or 0 when unavailable. */
+    val takenAtMillis: Long = 0L,
+    /** Display name, used for the filename-timestamp fallback when sorting. */
+    val displayName: String = "",
 ) {
     val height: Int get() = bitmap.height
     val width: Int get() = bitmap.width

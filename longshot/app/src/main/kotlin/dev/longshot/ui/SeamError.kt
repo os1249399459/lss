@@ -36,9 +36,12 @@ data class SeamError(
                 val reason: String? = when (p.status) {
                     PairStatus.Ok -> null
                     PairStatus.OverlapTooSmall -> "Overlap too small."
+                    // P8.3: the message must name the likely cause, not just the
+                    // state, because each cause has a different fix.
                     PairStatus.SuspectedMissingScreen ->
-                        "No overlap found — a screen may be missing."
-                    PairStatus.Unreliable -> "Match is unreliable."
+                        "No overlap found. You may have missed a screen."
+                    PairStatus.Unreliable ->
+                        "Overlap is too blurry. Ensure there are no videos/animated GIFs at the seam."
                     PairStatus.DuplicateFrame -> "Duplicate screen."
                     PairStatus.LowTexture -> "Too little texture to align."
                     PairStatus.RangesLeaveNoOverlap -> "The crop removed the overlap."
