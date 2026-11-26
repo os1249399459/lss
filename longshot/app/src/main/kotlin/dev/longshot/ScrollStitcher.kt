@@ -35,6 +35,20 @@ class ScrollStitcher(
     private val strips = ArrayList<Bitmap>()
     private var prevLuma: Array<IntArray>? = null
 
+    /** Same grid rows but covering the full content height, kept for pinned-bar detection. */
+    private var prevFullLuma: Array<IntArray>? = null
+
+    /**
+     * Height in content px of a bottom strip that does not scroll — a reply
+     * box, input bar or pinned footer.
+     *
+     * The bug this exists for: every strip used to run to the bottom of the
+     * content area, so a pinned bar was copied into each one and appeared once
+     * per frame in the stitched image. Detected once from frame 2 and then
+     * excluded from every strip.
+     */
+    private var pinnedBottomPx = 0
+
     var frameCount = 0
         private set
 
@@ -85,6 +99,7 @@ class ScrollStitcher(
                 strips.add(crop(scaled, 0, contentBottom))
                 stitchedHeight += contentBottom
                 prevLuma = luma
+                prevFullLuma = lumaGrid(scaled, contentTop, ch)
                 frameCount = 1
                 return true
             }
@@ -105,7 +120,22 @@ class ScrollStitcher(
             val newStart = match.bestRow + (ph - match.templateStart)
             if (newStart >= ch) return false
 
-            val piece = crop(scaled, contentTop + newStart, ch - newStart)
+            // Every strip ends at the same row, so anything pinned to the bottom
+            // would be duplicated once per frame. Find that strip and stop the
+            // strips above it.
+            val full = lumaGrid(scaled, contentTop, ch)
+            if (pinnedBottomPx == 0) {
+                pinnedBottomPx = detectPinnedBottom(prevFullLuma, full, ch)
+                if (pinnedBottomPx > 0) {
+                    Log.d(TAG, "pinned bottom bar: ${pinnedBottomPx}px")
+                    trimFirstStrip()
+                }
+            }
+            prevFullLuma = full
+            val usefulBottom = ch - pinnedBottomPx
+
+            val piece = crop(scaled, contentTop + newStart, usefulBottom - newStart)
+            if (piece.height <= 0) return false
             strips.add(piece)
             stitchedHeight += piece.height
             prevLuma = luma
@@ -114,6 +144,51 @@ class ScrollStitcher(
         } finally {
             if (scaled !== frame) scaled.recycle()
         }
+    }
+
+    /**
+     * Removes the pinned bar from the first strip, which was taken before the
+     * bar was known to be pinned (frame 1 keeps the status bar, so its strip is
+     * taller than the content area).
+     */
+    private fun trimFirstStrip() {
+        if (strips.isEmpty() || pinnedBottomPx <= 0) return
+        val first = strips[0]
+        val keep = first.height - pinnedBottomPx
+        if (keep <= 0) return
+        val trimmed = crop(first, 0, keep)
+        strips[0] = trimmed
+        first.recycle()
+        stitchedHeight -= pinnedBottomPx
+    }
+
+    /**
+     * Measures how much of the bottom of the frame did not move between two
+     * frames, in content px.
+     *
+     * A reply box or input bar stays put while the list behind it scrolls, so
+     * its rows are identical across frames. Walking up from the bottom, the
+     * first row that differs marks the top of the pinned region. Requires a
+     * run of identical rows to avoid treating a coincidental match as pinned.
+     */
+    private fun detectPinnedBottom(
+        prevFull: Array<IntArray>?,
+        full: Array<IntArray>,
+        contentH: Int
+    ): Int {
+        if (prevFull == null || prevFull.size != full.size) return 0
+        var same = 0
+        var r = contentH - 1
+        while (r >= 0) {
+            val a = prevFull[r]
+            val b = full[r]
+            var diff = 0
+            for (c in a.indices) diff += abs(a[c] - b[c])
+            if (diff / COLS > PINNED_ROW_TOLERANCE) break
+            same++
+            r--
+        }
+        return if (same >= MIN_PINNED_ROWS) same else 0
     }
 
     /** Concatenates everything collected so far. Null if nothing was captured. */
@@ -137,6 +212,7 @@ class ScrollStitcher(
         for (s in strips) s.recycle()
         strips.clear()
         prevLuma = null
+        prevFullLuma = null
     }
 
     private fun crop(src: Bitmap, top: Int, height: Int): Bitmap {
@@ -313,6 +389,12 @@ class ScrollStitcher(
 
         /** How many bands to try before giving up on a frame. */
         private const val MAX_BANDS = 8
+
+        /** Per-sample luma difference under which two rows count as identical. */
+        private const val PINNED_ROW_TOLERANCE = 2
+
+        /** A run at least this tall at the bottom is treated as a pinned bar, not noise. */
+        private const val MIN_PINNED_ROWS = 40
 
         private const val MIN_TEMPLATE_ACTIVITY = 4L
 
