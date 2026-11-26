@@ -36,6 +36,14 @@ data class StitchUiState(
     val policyOverridden: Boolean = false,
     val message: String? = null,
     val error: String? = null,
+    /**
+     * Screenshots the cap discarded when the user selected too many.
+     *
+     * Kept in state because dropping them is only legal if the result is marked
+     * truncated: a silently dropped 6th screen makes a capped capture look like a
+     * complete post.
+     */
+    val droppedByCap: Int = 0,
 ) {
     val screenCount: Int get() = shots.size
 
@@ -94,6 +102,7 @@ class StitchViewModel : ViewModel() {
             preview = null,
             policy = null,
             policyOverridden = false,
+            droppedByCap = current.droppedByCap + dropped,
             message = if (dropped > 0) {
                 "Kept the first ${accepted.size}; the ${PostSession.MAX_SCREENS}-screen " +
                     "limit ignored $dropped"
@@ -111,6 +120,7 @@ class StitchViewModel : ViewModel() {
             preview = null,
             policy = null,
             policyOverridden = false,
+            droppedByCap = 0,
         )
     }
 
@@ -139,7 +149,10 @@ class StitchViewModel : ViewModel() {
      *   accessibility capture), limited to the product cap
      * @param contentContinues true when a further capture showed new content
      */
-    fun stitch(frames: List<android.graphics.Bitmap>, contentContinues: Boolean) {
+    fun stitch(
+        frames: List<android.graphics.Bitmap>,
+        contentContinues: Boolean = false,
+    ) {
         if (frames.isEmpty()) {
             _state.value = _state.value.copy(error = "Nothing to stitch")
             return
@@ -148,7 +161,10 @@ class StitchViewModel : ViewModel() {
             _state.value = _state.value.copy(storing = true, error = null)
             try {
                 val shots: List<Shot> = StitchRunner.toShots(frames, PostSession.MAX_SCREENS)
-                val result = StitchRunner.stitch(shots, contentContinues)
+                // A capped selection is itself evidence the page had more content:
+                // the user picked 6+ screenshots and we kept 5.
+                val continues = contentContinues || _state.value.droppedByCap > 0
+                val result = StitchRunner.stitch(shots, continues)
                 val decision = StitchRunner.evaluatePolicy(gate, result)
                 Log.i(
                     TAG,
@@ -197,16 +213,22 @@ class StitchViewModel : ViewModel() {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
 
-        /** Reads the selected URIs out of a pick result, capped at the product limit. */
+        /**
+         * Reads EVERY selected URI out of a pick result, uncapped.
+         *
+         * Truncating here would hide the dropped screens from [StitchUiState],
+         * and the truncation marker depends on knowing they existed. The cap is
+         * applied once, in [StitchViewModel.onShotsAdded], which records the
+         * overflow.
+         */
         fun readPicked(result: Intent?): List<Uri> {
             if (result == null) return emptyList()
             val clip = result.clipData
-            val uris = if (clip != null) {
+            return if (clip != null) {
                 (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
             } else {
                 listOfNotNull(result.data)
             }
-            return uris.take(PostSession.MAX_SCREENS)
         }
 
         fun saveToGallery(
