@@ -18,7 +18,7 @@ data class SeamError(
     val reason: String,
 ) {
     val message: String
-        get() = "Seam error between screen $screenFrom and $screenTo.\n" +
+        get() = "Seam error between screen $screenFrom and screen $screenTo.\n" +
             "$reason\n" +
             "Please re-capture or adjust the crop."
 
@@ -42,11 +42,14 @@ data class SeamError(
                     PairStatus.DuplicateFrame -> "Duplicate screen."
                     PairStatus.LowTexture -> "Too little texture to align."
                     PairStatus.RangesLeaveNoOverlap -> "The crop removed the overlap."
-                } ?: continue
+                }
+                // Kotlin does not smart-cast a `?: continue` result to non-null
+                // across the statement, so the value is taken explicitly.
+                val text = reason ?: continue
                 return SeamError(
                     screenFrom = p.index,
                     screenTo = p.index + 1,
-                    reason = reason,
+                    reason = text,
                 )
             }
             return null
