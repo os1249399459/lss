@@ -18,7 +18,8 @@ object TruncationMarker {
 
         // 5x7 glyphs, one byte per column. Enough for A-Z, 0-9 and a space.
         val glyphs = HashMap<Char, IntArray>()
-        fun g(c: Char, vararg cols: Int) = glyphs.put(c, cols.toIntArray())
+        // `cols` is already an IntArray (vararg), so it is stored as-is.
+        fun g(c: Char, vararg cols: Int) { glyphs[c] = cols }
         g('A', 0x7E, 0x11, 0x11, 0x11, 0x7E); g('B', 0x7F, 0x49, 0x49, 0x49, 0x36)
         g('C', 0x3E, 0x41, 0x41, 0x41, 0x22); g('D', 0x7F, 0x41, 0x41, 0x22, 0x1C)
         g('E', 0x7F, 0x49, 0x49, 0x49, 0x41); g('F', 0x7F, 0x09, 0x09, 0x09, 0x01)

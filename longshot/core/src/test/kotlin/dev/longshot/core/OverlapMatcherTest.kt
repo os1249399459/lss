@@ -45,7 +45,7 @@ class OverlapMatcherTest {
     @Test
     fun `identical frames are rejected with a distinct reason`() {
         val a = page.frame(0, screenRows)
-        val m = matcher.match(a, a.copyOf())
+        val m = matcher.match(a, a.copy())
         assertFalse(m.accepted)
         assertEquals("frames_identical", m.reason)
         // Not a threshold failure: re-matching cannot help, the caller must
@@ -57,7 +57,7 @@ class OverlapMatcherTest {
     @Test
     fun `flat frames are refused as low texture instead of forced`() {
         val flat = Frame(240, screenRows, ByteArray(240 * screenRows) { 120.toByte() })
-        val m = matcher.match(flat, flat.copyOf())
+        val m = matcher.match(flat, flat.copy())
         assertFalse(m.accepted)
         assertTrue(m.reason, m.reason.contains("low_texture") || m.reason == "frames_identical")
     }
@@ -84,7 +84,7 @@ class OverlapMatcherTest {
     fun `identical frames are still rejected when bottom chrome is skipped`() {
         val p = SyntheticPage(bottomChromeRows = 120)
         val a = p.frame(0, screenRows)
-        val m = matcher.match(a, a.copyOf(), skipTop = 0, skipBottom = 120)
+        val m = matcher.match(a, a.copy(), skipTop = 0, skipBottom = 120)
         assertFalse(m.accepted)
         assertEquals("frames_identical", m.reason)
     }

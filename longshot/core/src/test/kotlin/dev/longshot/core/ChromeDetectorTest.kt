@@ -33,7 +33,7 @@ class ChromeDetectorTest {
         // would discard the frame entirely. The 25% per-side cap prevents it.
         val page = SyntheticPage(bottomChromeRows = 120)
         val a = page.frame(0, 900)
-        val chrome = ChromeDetector.detect(listOf(a, a.copyOf()), cfg)
+        val chrome = ChromeDetector.detect(listOf(a, a.copy()), cfg)
         assertTrue(chrome.bottom <= 900 / 4)
         assertTrue(chrome.top <= 900 / 4)
     }

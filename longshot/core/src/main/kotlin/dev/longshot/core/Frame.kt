@@ -39,6 +39,9 @@ class Frame(
         }
     }
 
+    /** Deep copy. Needed wherever a test must hold two objects with equal pixels. */
+    fun copy(): Frame = Frame(width, height, data.copyOf())
+
     /** Crops to rows [top, height - bottom), sharing nothing. */
     fun crop(top: Int, bottom: Int): Frame {
         val t = top.coerceIn(0, height - 1)
