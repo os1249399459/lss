@@ -181,7 +181,11 @@ class ScrollStitcher(
             }
             grow(nextFree + take)
 
-            composeTail(content, nextFree, m.shift, take)
+            // Source row of `content` that continues the output: the frame
+            // scrolled up by `shift`, so the row that used to be at the bottom
+            // of the previous frame is at (useful - shift) here.
+            val srcTop = useful - m.shift
+            composeTail(content, nextFree, srcTop, take)
             nextFree += take
             last.recycle()
             prev = content
@@ -235,20 +239,19 @@ class ScrollStitcher(
     }
 
     /**
-     * Appends the newly revealed rows of [src] at output row [dstTop].
+     * Appends [take] rows of [src], starting at source row [srcTop], to output
+     * row [dstTop].
      *
-     * The frame scrolled up by [shift], so src's row `shift` is the same
-     * content as the previous frame's top row, which is already in the output.
-     * [take] rows starting there are drawn; the source offset is therefore
-     * `dstTop - shift`.
+     * The clip keeps the pinned bottom bar out of the output: rows past
+     * `srcTop + take` are never drawn.
      */
-    private fun composeTail(src: Bitmap, dstTop: Int, shift: Int, take: Int) {
+    private fun composeTail(src: Bitmap, dstTop: Int, srcTop: Int, take: Int) {
         val c = canvas ?: return
         if (take <= 0) return
         val canvas = Canvas(c)
         canvas.save()
         canvas.clipRect(0, dstTop, targetW, dstTop + take)
-        canvas.drawBitmap(src, 0f, (dstTop - shift).toFloat(), null)
+        canvas.drawBitmap(src, 0f, (dstTop - srcTop).toFloat(), null)
         canvas.restore()
         canvasRows = maxOf(canvasRows, dstTop + take)
     }

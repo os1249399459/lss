@@ -242,6 +242,20 @@ class ScrollCaptureService : AccessibilityService() {
      * stop on the screen before lifting, which cancels the fling and keeps the
      * scrolled distance stable.
      */
+    /**
+     * Scrolls the visible content down by injecting a swipe-up gesture.
+     *
+     * This is a single self-contained stroke. An earlier version split the
+     * swipe into a `willContinue = true` stroke plus a zero-length continuation
+     * to cancel the fling. That works for the first gesture and then wedges the
+     * touch state: the continuation left the pointer down, so every later
+     * gesture was delivered into an already-down pointer and moved nothing —
+     * the log showed one good frame followed by four "frames identical".
+     *
+     * A slow single stroke ending in a lift avoids the wedge. The long
+     * [SCROLL_MOVE_MS] is what suppresses the fling: a short flick keeps
+     * momentum after the finger lifts, a deliberate drag does not.
+     */
     private fun scrollDown(alternate: Boolean = false, onDone: (Boolean) -> Unit) {
         val dm = resources.displayMetrics
         val x = dm.widthPixels * 0.5f
@@ -251,47 +265,31 @@ class ScrollCaptureService : AccessibilityService() {
         val yEnd = dm.heightPixels * endFrac
         Log.d(TAG, "scroll gesture${if (alternate) " (alt)" else ""} y ${yStart.toInt()} -> ${yEnd.toInt()}")
 
-        val movePath = Path().apply {
+        val path = Path().apply {
             moveTo(x, yStart)
             lineTo(x, yEnd)
         }
-        val move = GestureDescription.StrokeDescription(movePath, 0, SCROLL_MOVE_MS, /* willContinue = */ true)
+        val stroke = GestureDescription.StrokeDescription(
+            path, 0, SCROLL_MOVE_MS, /* willContinue = */ false
+        )
 
         val dispatched = dispatchGesture(
-            GestureDescription.Builder().addStroke(move).build(),
+            GestureDescription.Builder().addStroke(stroke).build(),
             object : GestureResultCallback() {
                 override fun onCompleted(g: GestureDescription?) {
-                    val holdPath = Path().apply {
-                        moveTo(x, yEnd)
-                        lineTo(x, yEnd)
-                    }
-                    val hold = move.continueStroke(holdPath, 0, SCROLL_HOLD_MS, /* willContinue = */ false)
-                    val ok = dispatchGesture(
-                        GestureDescription.Builder().addStroke(hold).build(),
-                        object : GestureResultCallback() {
-                            override fun onCompleted(g: GestureDescription?) = onDone(true)
-                            override fun onCancelled(g: GestureDescription?) {
-                                Log.w(TAG, "scroll: hold stroke cancelled")
-                                onDone(false)
-                            }
-                        },
-                        mainHandler
-                    )
-                    if (!ok) {
-                        Log.w(TAG, "scroll: hold stroke not dispatched")
-                        onDone(false)
-                    }
+                    Log.d(TAG, "scroll gesture completed")
+                    onDone(true)
                 }
 
                 override fun onCancelled(g: GestureDescription?) {
-                    Log.w(TAG, "scroll: move stroke cancelled")
+                    Log.w(TAG, "scroll gesture cancelled")
                     onDone(false)
                 }
             },
             mainHandler
         )
         if (!dispatched) {
-            Log.w(TAG, "scroll: move stroke not dispatched")
+            Log.w(TAG, "scroll gesture not dispatched")
             onDone(false)
         }
     }
