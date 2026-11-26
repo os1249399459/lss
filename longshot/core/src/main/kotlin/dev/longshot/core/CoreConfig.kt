@@ -30,6 +30,8 @@ data class CoreConfig(
     val chromeMaxFraction: Double = 0.25,
     /** Search band around a supplied hint. */
     val hintTolerance: Double = 0.35,
+    /** Hard ceiling on the composed image, to keep one PNG inside memory. */
+    val maxOutputHeight: Int = 32_000,
 ) {
     /** Minimum overlap for a content height [h]. */
     fun overlapMin(h: Int): Int = maxOf(overlapMinAbs, Math.round(h * overlapMinFraction).toInt())

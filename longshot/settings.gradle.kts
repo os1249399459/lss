@@ -18,6 +18,9 @@ plugins {
     id("com.android.application") version "8.11.1" apply false
     id("org.jetbrains.kotlin.android") version "2.2.20" apply false
     id("org.jetbrains.kotlin.jvm") version "2.2.20" apply false
+    // Compose with Kotlin 2.x needs its own compiler plugin; without this the
+    // build fails with "Compose Compiler plugin is required".
+    id("org.jetbrains.kotlin.plugin.compose") version "2.2.20" apply false
 }
 
 rootProject.name = "longshot"

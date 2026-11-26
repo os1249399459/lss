@@ -11,13 +11,19 @@
         android:theme="@style/Theme.LongShot">
 
         <activity
-            android:name=".MainActivity"
+            android:name=".ui.StitchActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The older longshot screen stays in the APK but is no longer the
+             launcher: the post flow is what this app is for. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="false" />
 
         <service
             android:name=".CaptureTileService"

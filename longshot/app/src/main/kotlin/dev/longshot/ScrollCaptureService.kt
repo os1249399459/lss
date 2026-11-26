@@ -134,6 +134,59 @@ class ScrollCaptureService : AccessibilityService() {
      * [onResult] is delivered on the main thread with the stitched bitmap, or
      * null if not even the first frame could be captured.
      */
+    /**
+     * Captures up to [maxFrames] raw frames, scrolling between them, and hands the
+     * bitmaps to [onResult] WITHOUT stitching.
+     *
+     * The post flow needs the frames themselves because the 5-screen cap, the
+     * chrome measurement and the truncation marker are decided in the pure core
+     * (`dev.longshot.core.PostSession`), not here. Stitching inside the service
+     * would put a product rule somewhere no unit test can reach it.
+     *
+     * The caller owns the returned bitmaps and must recycle them.
+     */
+    fun capturePostFrames(maxFrames: Int, onResult: (List<Bitmap>) -> Unit) {
+        cancelled = false
+        val frames = ArrayList<Bitmap>(maxFrames)
+
+        fun finish() {
+            mainHandler.post {
+                CaptureNotifier.clear(this)
+                onResult(frames)
+            }
+        }
+
+        fun step(framesLeft: Int) {
+            if (cancelled || framesLeft <= 0) { finish(); return }
+            mainHandler.post { CaptureNotifier.progress(this, frames.size + 1, maxFrames) }
+            takeShotWithRetry(RETRY_ATTEMPTS) { frame ->
+                if (cancelled) { finish(); return@takeShotWithRetry }
+                if (frame == null) {
+                    // One bad frame ends the run with what we have: continuing
+                    // would leave a gap the stitcher cannot detect.
+                    Log.w(TAG, "capturePostFrames: capture failed at ${frames.size}")
+                    finish()
+                    return@takeShotWithRetry
+                }
+                frames.add(frame)
+                if (framesLeft <= 1) { finish(); return@takeShotWithRetry }
+                mainHandler.post {
+                    scrollDown { scrolled ->
+                        if (!scrolled) {
+                            finish()
+                        } else {
+                            // Let the scroll settle, or the next capture lands
+                            // mid-animation and cannot be aligned.
+                            mainHandler.postDelayed({ step(framesLeft - 1) }, SETTLE_DELAY_MS)
+                        }
+                    }
+                }
+            }
+        }
+
+        step(maxFrames)
+    }
+
     fun captureScrolling(maxFrames: Int = 8, onResult: (Bitmap?) -> Unit) {
         val dm = resources.displayMetrics
         val stitcher = ScrollStitcher(

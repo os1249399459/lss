@@ -1,0 +1,154 @@
+package dev.longshot.ui
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Bundle
+import android.util.Log
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
+import dev.longshot.GallerySaver
+import dev.longshot.ScrollCaptureService
+import dev.longshot.core.PostSession
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+
+/**
+ * The single screen: pick or capture up to five screenshots of one post, stitch,
+ * preview, export.
+ *
+ * Deliberately thin. Ordering, the 5-screen cap, alignment, the truncation marker
+ * and the policy gate all live in `dev.longshot.core`, which is why they are
+ * covered by CI unit tests instead of manual checks.
+ */
+class StitchActivity : ComponentActivity() {
+
+    private val viewModel = StitchViewModel()
+
+    /** URIs of the current selection (gallery pick), in pick order. */
+    private val pickedUris = ArrayList<Uri>()
+
+    private val pickLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            val uris = StitchViewModel.readPicked(res.data)
+            if (uris.isEmpty()) return@registerForActivityResult
+            pickedUris.clear()
+            pickedUris.addAll(uris)
+            viewModel.onShotsAdded(uris)
+            // Decode and stitch at once so the preview appears without a second
+            // tap. A decode failure surfaces as an error instead of a silent no-op.
+            stitchPicked()
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            StitchScreen(
+                viewModel = viewModel,
+                onPick = { pickLauncher.launch(StitchViewModel.pickIntent()) },
+                onCapture = { captureAndStitch() },
+                onExport = { bmp -> export(bmp) },
+            )
+        }
+    }
+
+    /**
+     * Takes frames with the accessibility service, one scroll step apart, and
+     * stitches them.
+     *
+     * `contentContinues` stays false: we never take a sixth probe frame here, so a
+     * full 5-screen result is not marked truncated on a guess. The marker only
+     * appears when the cap demonstrably stopped the run.
+     */
+    private fun captureAndStitch() {
+        val svc = ScrollCaptureService.instance
+        if (svc == null) {
+            Log.w(StitchViewModel.TAG, "capture_unavailable service_off")
+            return
+        }
+        lifecycleScope.launch {
+            val frames = captureFrames(svc)
+            if (frames.isEmpty()) {
+                Log.w(StitchViewModel.TAG, "capture_empty")
+                return@launch
+            }
+            viewModel.stitch(frames, contentContinues = false)
+        }
+    }
+
+    /**
+     * Collects frames from the service, stopping at the product cap.
+     *
+     * The service captures asynchronously on its own handler, so this bridges that
+     * callback into a coroutine; the continuation resumes exactly once either way.
+     */
+    private suspend fun captureFrames(svc: ScrollCaptureService): List<Bitmap> =
+        suspendCancellableCoroutine { cont ->
+            svc.capturePostFrames(PostSession.MAX_SCREENS) { frames ->
+                if (cont.isActive) cont.resume(frames)
+            }
+        }
+
+    private fun stitchPicked() {
+        val uris = pickedUris.toList()
+        lifecycleScope.launch {
+            val frames = withContext(Dispatchers.IO) {
+                uris.mapNotNull { decodeSampled(it) }
+            }
+            if (frames.isEmpty()) {
+                Log.w(StitchViewModel.TAG, "decode_failed count=${uris.size}")
+                return@launch
+            }
+            viewModel.stitch(frames, contentContinues = false)
+        }
+    }
+
+    /**
+     * Decodes a screenshot downsampled to at most [MAX_EDGE] px on the long edge.
+     *
+     * Five 1080x2400 ARGB bitmaps plus the output canvas is where an OOM comes
+     * from. The matcher only needs row structure and the output is 1080 px wide,
+     * so full resolution buys nothing.
+     */
+    private fun decodeSampled(uri: Uri): Bitmap? = try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        var longEdge = maxOf(bounds.outWidth, bounds.outHeight)
+        while (longEdge / 2 >= MAX_EDGE) {
+            longEdge /= 2
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+    } catch (e: OutOfMemoryError) {
+        Log.w(StitchViewModel.TAG, "decode_oom")
+        null
+    } catch (e: Exception) {
+        Log.w(StitchViewModel.TAG, "decode_error ${e.javaClass.simpleName}")
+        null
+    }
+
+    private fun export(bmp: Bitmap) {
+        lifecycleScope.launch {
+            val uri = withContext(Dispatchers.IO) { GallerySaver.save(this@StitchActivity, bmp) }
+            Log.i(StitchViewModel.TAG, if (uri != null) "export_ok" else "export_failed")
+        }
+    }
+
+    companion object {
+        private const val MAX_EDGE = 1440
+
+        fun intent(context: android.content.Context): Intent =
+            Intent(context, StitchActivity::class.java)
+    }
+}
