@@ -303,14 +303,18 @@ fun ScreenRow(
 /** The failure banner that must accompany a result with any named problem. */
 @Composable
 fun FlagsBanner(flags: List<String>, onConfirm: (() -> Unit)?) {
-    if (flags.isEmpty()) return
+    // Render whenever there is something to say. The policy-unavailable case has no
+    // stitch flags but still needs the confirmation button, and returning early on
+    // an empty flag list hid it — leaving an "Confirm above to export" button with
+    // nothing above to confirm.
+    if (flags.isEmpty() && onConfirm == null) return
     Card(
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
         shape = RoundedCornerShape(8.dp),
     ) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                "This result is marked:",
+                if (flags.isEmpty()) "The content check did not run." else "This result is marked:",
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
             )
