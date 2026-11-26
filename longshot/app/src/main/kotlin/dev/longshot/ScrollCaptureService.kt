@@ -207,9 +207,10 @@ class ScrollCaptureService : AccessibilityService() {
                 // Ending on the first miss silently turned long captures into
                 // single screens, so never give up immediately.
                 if (retriesLeft > 0) {
-                    Log.d(TAG, "frame not matched, retry ${MATCH_RETRIES - retriesLeft + 1}")
+                    val alt = (MATCH_RETRIES - retriesLeft) % 2 == 0
+                    Log.d(TAG, "frame not matched, retry ${MATCH_RETRIES - retriesLeft + 1} (alt=$alt)")
                     mainHandler.postDelayed({
-                        scrollDown { scrolled ->
+                        scrollDown(alternate = alt) { scrolled ->
                             if (scrolled) {
                                 mainHandler.postDelayed(
                                     { step(framesLeft, retriesLeft - 1) },
@@ -241,11 +242,14 @@ class ScrollCaptureService : AccessibilityService() {
      * stop on the screen before lifting, which cancels the fling and keeps the
      * scrolled distance stable.
      */
-    private fun scrollDown(onDone: (Boolean) -> Unit) {
+    private fun scrollDown(alternate: Boolean = false, onDone: (Boolean) -> Unit) {
         val dm = resources.displayMetrics
         val x = dm.widthPixels * 0.5f
-        val yStart = dm.heightPixels * SCROLL_START_FRAC
-        val yEnd = dm.heightPixels * SCROLL_END_FRAC
+        val startFrac = if (alternate) SCROLL_ALT_START_FRAC else SCROLL_START_FRAC
+        val endFrac = if (alternate) SCROLL_ALT_END_FRAC else SCROLL_END_FRAC
+        val yStart = dm.heightPixels * startFrac
+        val yEnd = dm.heightPixels * endFrac
+        Log.d(TAG, "scroll gesture${if (alternate) " (alt)" else ""} y ${yStart.toInt()} -> ${yEnd.toInt()}")
 
         val movePath = Path().apply {
             moveTo(x, yStart)
@@ -339,7 +343,7 @@ class ScrollCaptureService : AccessibilityService() {
         private const val TAG = "ScrollCapture"
         private const val RETRY_ATTEMPTS = 3
         private const val RETRY_DELAY_MS = 400L
-        private const val SETTLE_DELAY_MS = 550L
+        private const val SETTLE_DELAY_MS = 800L
         private const val SCROLL_MOVE_MS = 600L
         private const val SCROLL_HOLD_MS = 150L
 
@@ -350,5 +354,15 @@ class ScrollCaptureService : AccessibilityService() {
         /** Swipe start/end as a fraction of screen height; the delta is the scroll distance. */
         private const val SCROLL_START_FRAC = 0.72f
         private const val SCROLL_END_FRAC = 0.30f
+
+        /**
+         * Alternate anchor for a retried gesture. If the primary sweep is being
+         * swallowed — a focused reply box, a bottom sheet, a sticky footer
+         * intercepting the touch — a sweep that starts and ends higher up lands
+         * on plain list content. Retries alternate between the two so a single
+         * bad anchor cannot stall the whole capture.
+         */
+        private const val SCROLL_ALT_START_FRAC = 0.55f
+        private const val SCROLL_ALT_END_FRAC = 0.20f
     }
 }
