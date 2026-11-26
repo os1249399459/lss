@@ -310,8 +310,27 @@ class ScrollStitcher(
         // Coarse search at 1/DOWNSCALE resolution over the whole remaining frame.
         // Keep every strong peak, not just the tallest: on repetitive content
         // repeats one period apart score almost the same.
+        //
+        // The search range is bounded by the gesture that produced it. The
+        // swipe is the only thing moving content, so the true shift cannot much
+        // exceed what was asked, and it is often less (list resistance, or the
+        // end of the list eating the drag). Bounding the range removes the
+        // whole class of "matched an alias two screens away" errors that
+        // periodic content invites.
+        val hinted = expectedScrollPx
+        val loDs: Int
+        val hiDs: Int
+        if (hinted > 0) {
+            loDs = maxOf(1, (hinted * MIN_SCROLL_FRACTION / DOWNSCALE).toInt())
+            hiDs = minOf(rows - minOverlapDs - 1, (hinted * MAX_SCROLL_FACTOR / DOWNSCALE).toInt())
+        } else {
+            loDs = 1
+            hiDs = rows - minOverlapDs - 1
+        }
+        if (hiDs <= loDs) return Match(false, 0, 0, 0.0, 0.0, "no candidate shift in range")
+
         val peaks = ArrayList<DoubleArray>() // [corr, shiftDs]
-        for (s in 1 until rows - minOverlapDs) {
+        for (s in loDs..hiDs) {
             val c = ncc(ra, s, rb, 0, rows - s)
             peaks.add(doubleArrayOf(c, s.toDouble()))
         }
@@ -322,7 +341,6 @@ class ScrollStitcher(
         // Candidates that are statistically tied with the winner, then broken by
         // the requested gesture distance. Without this the stitcher can lock on
         // a half-period shift.
-        val hinted = expectedScrollPx
         val tied = peaks.filter { it[0] >= bestCorr - PEAK_TIE_MARGIN }
         val chosen = if (hinted > 0 && tied.size > 1) {
             tied.minBy { abs(it[1] * DOWNSCALE - hinted) }
@@ -462,6 +480,15 @@ class ScrollStitcher(
 
         /** Correlation peaks within this of the winner are treated as tied. */
         private const val PEAK_TIE_MARGIN = 0.02
+
+        /**
+         * Search bounds for the real shift, as a fraction of the requested
+         * gesture distance. Below: a list can resist the drag or the end can
+         * eat part of it. Above: momentum never adds much, since the gesture
+         * ends with a hold that cancels the fling.
+         */
+        private const val MIN_SCROLL_FRACTION = 0.35
+        private const val MAX_SCROLL_FACTOR = 1.6
 
         /** Per-pixel luma difference under which two rows count as identical. */
         private const val PINNED_ROW_TOLERANCE = 3
