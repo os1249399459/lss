@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -54,11 +55,13 @@ fun CropLineEditor(
     onBottomChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Show the screen at a fixed preview height; convert preview px <-> screen rows.
-    val previewH = 420f
-    val scale = previewH / bitmap.height
-
-    Box(modifier.fillMaxWidth().height(420.dp)) {
+    BoxWithConstraints(modifier.fillMaxWidth().height(420.dp)) {
+        // Convert preview px <-> screen rows. The image is FitWidth, so its drawn
+        // height is width * aspect; using the box height instead put the crop
+        // lines off the image on every screen narrower than the box.
+        val boxW = constraints.maxWidth.toFloat()
+        val drawnH = boxW * bitmap.height / bitmap.width
+        val rowsPerPx = bitmap.height / drawnH
         ComposeImage(
             bitmap = bitmap.asImageBitmap(),
             contentDescription = "Screen to crop",
@@ -68,12 +71,18 @@ fun CropLineEditor(
 
         // Dim the rows that will be dropped, so the cut is unambiguous.
         Canvas(Modifier.fillMaxSize()) {
-            val topY = top * scale
-            val botY = (bitmap.height - bottom) * scale
-            drawRect(Color(0x99000000), Offset(0f, 0f), androidx.compose.ui.geometry.Size(size.width, topY))
+            // ContentScale.FillWidth letterboxes the image: its drawn height is
+            // width * aspect, which can be shorter than the box. Anchoring the
+            // lines to `size.height` put them off the image entirely.
+            val topY = top * rowsPerPx
+            val botY = (bitmap.height - bottom) * rowsPerPx
             drawRect(
-                Color(0x99000000), Offset(0f, botY),
-                androidx.compose.ui.geometry.Size(size.width, size.height - botY),
+                Color(0xB3000000), Offset(0f, 0f),
+                androidx.compose.ui.geometry.Size(size.width, topY),
+            )
+            drawRect(
+                Color(0xB3000000), Offset(0f, botY),
+                androidx.compose.ui.geometry.Size(size.width, (drawnH - botY).coerceAtLeast(0f)),
             )
             // The two lines are drawn in different colours so a mismatch with the
             // labels below is immediately obvious.
@@ -90,8 +99,7 @@ fun CropLineEditor(
                 .pointerInput(bitmap.height) {
                     detectDragGestures { change, drag ->
                         change.consume()
-                        val rows = (drag.y / scale).roundToInt()
-                        onTopChange(top + rows)
+                        onTopChange(top + (drag.y * rowsPerPx).roundToInt())
                     }
                 },
         )
@@ -103,8 +111,7 @@ fun CropLineEditor(
                 .pointerInput(bitmap.height) {
                     detectDragGestures { change, drag ->
                         change.consume()
-                        val rows = (-drag.y / scale).roundToInt()
-                        onBottomChange(bottom + rows)
+                        onBottomChange(bottom + (-drag.y * rowsPerPx).roundToInt())
                     }
                 },
         )

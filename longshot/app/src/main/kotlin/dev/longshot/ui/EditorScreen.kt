@@ -109,18 +109,40 @@ fun EditorScreen(
                         onTopChange = { viewModel.setTop(active, it) },
                         onBottomChange = { viewModel.setBottom(active, it) },
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { viewModel.nudgeTop(active, -10) }) {
-                            Text("top −10")
+                    // Two rows of two: four buttons in one row overflowed the width
+                    // and the last one wrapped to a single character per line.
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { viewModel.nudgeTop(active, -10) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("top −10", maxLines = 1)
                         }
-                        OutlinedButton(onClick = { viewModel.nudgeTop(active, 10) }) {
-                            Text("top +10")
+                        OutlinedButton(
+                            onClick = { viewModel.nudgeTop(active, 10) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("top +10", maxLines = 1)
                         }
-                        OutlinedButton(onClick = { viewModel.nudgeBottom(active, -10) }) {
-                            Text("bot −10")
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { viewModel.nudgeBottom(active, -10) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("bot −10", maxLines = 1)
                         }
-                        OutlinedButton(onClick = { viewModel.nudgeBottom(active, 10) }) {
-                            Text("bot +10")
+                        OutlinedButton(
+                            onClick = { viewModel.nudgeBottom(active, 10) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("bot +10", maxLines = 1)
                         }
                     }
                     TextButton(onClick = { viewModel.selectScreen(-1) }) {
