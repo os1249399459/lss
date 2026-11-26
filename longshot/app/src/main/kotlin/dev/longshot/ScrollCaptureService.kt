@@ -160,20 +160,6 @@ class ScrollCaptureService : AccessibilityService() {
             }
         }
 
-        fun scrollNext(framesLeft: Int) {
-            mainHandler.post {
-                scrollDown { scrolled ->
-                    if (!scrolled) {
-                        finish()
-                    } else {
-                        // Let the scroll settle before grabbing the next frame,
-                        // otherwise the capture catches mid-animation content.
-                        mainHandler.postDelayed({ step(framesLeft - 1) }, SETTLE_DELAY_MS)
-                    }
-                }
-            }
-        }
-
         fun step(framesLeft: Int, retriesLeft: Int = MATCH_RETRIES) {
             if (cancelled) { finish(); return }
             mainHandler.post { CaptureNotifier.progress(this, framesDone + 1, maxFrames) }
@@ -199,7 +185,17 @@ class ScrollCaptureService : AccessibilityService() {
                         finish()
                         return@takeShotWithRetry
                     }
-                    scrollNext(framesLeft)
+                    mainHandler.post {
+                        scrollDown { scrolled ->
+                            if (!scrolled) {
+                                finish()
+                            } else {
+                                // Let the scroll settle before the next frame,
+                                // otherwise the capture catches mid-animation.
+                                mainHandler.postDelayed({ step(framesLeft - 1) }, SETTLE_DELAY_MS)
+                            }
+                        }
+                    }
                     return@takeShotWithRetry
                 }
 
