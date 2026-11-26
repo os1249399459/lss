@@ -141,9 +141,8 @@ class ScrollCaptureService : AccessibilityService() {
             statusBarPx = systemDimen("status_bar_height"),
             navBarPx = systemDimen("navigation_bar_height")
         )
-        // How far a swipe moves the content. Used only to break ties when
-        // repetitive content matches at several offsets; it does not decide
-        // the geometry by itself.
+        // How far a swipe moves the content. Only used to break ties between
+        // correlation peaks on repetitive content; it never decides geometry.
         stitcher.expectedScrollPx =
             ((SCROLL_START_FRAC - SCROLL_END_FRAC) * dm.heightPixels).toInt()
         cancelled = false
