@@ -23,3 +23,7 @@ __pycache__/
 .deepseek-harness/
 out/
 testdata/scenarios/*/out/
+
+# downloaded CI artifacts (fetched on demand, never committed)
+artifacts/**/*.apk
+artifacts/**/*.zip
