@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import dev.longshot.GallerySaver
 import dev.longshot.ScrollCaptureService
+import dev.longshot.core.KeepRange
 import dev.longshot.core.PostSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -29,14 +30,14 @@ import kotlin.coroutines.resume
  */
 class StitchActivity : ComponentActivity() {
 
-    private val viewModel = StitchViewModel()
+    private val viewModel = EditorViewModel()
 
     /** URIs of the current selection (gallery pick), in pick order. */
     private val pickedUris = ArrayList<Uri>()
 
     private val pickLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-            val uris = StitchViewModel.readPicked(res.data)
+            val uris = EditorViewModel.readPicked(res.data)
             if (uris.isEmpty()) return@registerForActivityResult
             pickedUris.clear()
             pickedUris.addAll(uris)
@@ -49,10 +50,8 @@ class StitchActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            StitchScreen(
+            EditorScreen(
                 viewModel = viewModel,
-                onPick = { pickLauncher.launch(StitchViewModel.pickIntent()) },
-                onCapture = { captureAndStitch() },
                 onExport = { bmp -> export(bmp) },
             )
         }
@@ -69,16 +68,16 @@ class StitchActivity : ComponentActivity() {
     private fun captureAndStitch() {
         val svc = ScrollCaptureService.instance
         if (svc == null) {
-            Log.w(StitchViewModel.TAG, "capture_unavailable service_off")
+            Log.w(EditorViewModel.TAG, "capture_unavailable service_off")
             return
         }
         lifecycleScope.launch {
             val frames = captureFrames(svc)
             if (frames.isEmpty()) {
-                Log.w(StitchViewModel.TAG, "capture_empty")
+                Log.w(EditorViewModel.TAG, "capture_empty")
                 return@launch
             }
-            viewModel.stitch(frames, contentContinues = false)
+            openEditor(frames)
         }
     }
 
@@ -102,11 +101,40 @@ class StitchActivity : ComponentActivity() {
                 uris.mapNotNull { decodeSampled(it) }
             }
             if (frames.isEmpty()) {
-                Log.w(StitchViewModel.TAG, "decode_failed count=${uris.size}")
+                Log.w(EditorViewModel.TAG, "decode_failed count=${uris.size}")
                 return@launch
             }
-            viewModel.stitch(frames, contentContinues = false)
+            openEditor(frames)
         }
+    }
+
+    /**
+     * Hands the frames to the editor.
+     *
+     * The status bar height is read from the window insets, not guessed from
+     * pixels: a wrong top crop costs rows on EVERY screen, and pixel inference
+     * could not separate a bar from dense text on real captures. The reply box at
+     * the bottom is still measured from the frames (it is not a system inset).
+     */
+    private fun openEditor(frames: List<Bitmap>) {
+        val screens = frames.mapIndexed { i, bmp ->
+            EditableScreen(
+                id = "screen%02d".format(i + 1),
+                bitmap = bmp,
+                keep = KeepRange.FULL,
+            )
+        }
+        viewModel.load(screens, topInsetPx = statusBarHeightPx())
+    }
+
+    private fun statusBarHeightPx(): Int {
+        // Public API first: the actual inset of this window.
+        val metrics = androidx.core.view.ViewCompat.getRootWindowInsets(window.decorView)
+            ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+        if (metrics != null && metrics.top > 0) return metrics.top
+        // Fallback for the rare case where insets are not yet attached.
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else 0
     }
 
     /**
@@ -131,17 +159,17 @@ class StitchActivity : ComponentActivity() {
         }
         contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
     } catch (e: OutOfMemoryError) {
-        Log.w(StitchViewModel.TAG, "decode_oom")
+        Log.w(EditorViewModel.TAG, "decode_oom")
         null
     } catch (e: Exception) {
-        Log.w(StitchViewModel.TAG, "decode_error ${e.javaClass.simpleName}")
+        Log.w(EditorViewModel.TAG, "decode_error ${e.javaClass.simpleName}")
         null
     }
 
     private fun export(bmp: Bitmap) {
         lifecycleScope.launch {
             val uri = withContext(Dispatchers.IO) { GallerySaver.save(this@StitchActivity, bmp) }
-            Log.i(StitchViewModel.TAG, if (uri != null) "export_ok" else "export_failed")
+            Log.i(EditorViewModel.TAG, if (uri != null) "export_ok" else "export_failed")
         }
     }
 

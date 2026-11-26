@@ -1,0 +1,10 @@
+post=dense_text
+package=com.twitter.android
+step=760
+swipe=540 1320 540 560 900
+screens=5
+capped=true
+settle_ms=1300
+note=dense text post (OpenCils, T3 Code controversy) translated-UI chrome present; content continues past screen 5
+captured=2026-11-26T20:08
+resolution=1080x2400

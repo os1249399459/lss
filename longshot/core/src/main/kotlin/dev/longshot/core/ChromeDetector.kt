@@ -47,7 +47,22 @@ object ChromeDetector {
         return if (quiet * 2 >= run) run else 0
     }
 
-    fun detect(frames: List<Frame>, cfg: CoreConfig = CoreConfig()): Chrome {
+    /**
+     * Measures the BOTTOM pinned bar (a reply box).
+     *
+     * Only the bottom is measured, because only the bottom is measurable: the
+     * frame edge IS the bar edge there. The top bar is not inferred from pixels —
+     * a top bar is not flat inside (header block, icons, status strip), the row
+     * beneath it can legitimately be a blank line, and row coverage cannot
+     * separate a bar (0.86) from dense text (0.90). On a device the top inset is
+     * known exactly from the window insets, so callers pass it via [declaredTop]
+     * instead of accepting a guess: a wrong top crop costs rows on every screen.
+     */
+    fun detect(
+        frames: List<Frame>,
+        cfg: CoreConfig = CoreConfig(),
+        declaredTop: Int = 0,
+    ): Chrome {
         if (frames.size < 2) return Chrome.NONE
         val tops = ArrayList<Int>()
         val bottoms = ArrayList<Int>()
@@ -78,12 +93,10 @@ object ChromeDetector {
 
             // Confirm the run covers most of its own rows: a stretch of quiet
             // CONTENT must not be excluded as chrome, or real text is cut.
-            top = confirmRun(diff, top, thr, fromTop = true)
             bottom = confirmRun(diff, bottom, thr, fromTop = false)
-            tops.add(top)
             bottoms.add(bottom)
         }
-        if (tops.isEmpty()) return Chrome.NONE
+        if (bottoms.isEmpty()) return Chrome.NONE
         // MEDIAN run across the pairs.
         //
         // Chrome is constant for the session, so every pair should measure the
@@ -98,14 +111,13 @@ object ChromeDetector {
         // against. On the real four-pair capture [242,240,242,242] the lower
         // median is still 242, so the correct case is unaffected.
         fun consensus(xs: List<Int>): Int = xs.sorted()[(xs.size - 1) / 2]
-        val topRun = consensus(tops)
         val bottomRun = consensus(bottoms)
-        val top = if (topRun >= MIN_BAR_ROWS) topRun else 0
+        val top = declaredTop.coerceAtLeast(0)
         val bottom = if (bottomRun >= MIN_BAR_ROWS) bottomRun else 0
         return Chrome(
             top = top,
             bottom = bottom,
-            evidence = mapOf("runs_top" to tops, "runs_bottom" to bottoms),
+            evidence = mapOf("runs_bottom" to bottoms),
         )
     }
 }

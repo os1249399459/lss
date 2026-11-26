@@ -70,6 +70,8 @@ LOW_TEXTURE_EDGE = 2.0
 PINNED_REL_THRESHOLD = 0.35
 CHROME_MAX_FRACTION = 0.25
 HINT_TOLERANCE = 0.35
+MIN_BAR_ROWS = 40
+CONFIRM_SCAN = 12
 MARKER_HEIGHT = 96
 MARKER_TEXT = "TRUNCATED AT 5 SCREENS"
 
@@ -145,53 +147,47 @@ def sort_by_order(paths: list[str]) -> list[str]:
 # --------------------------------------------------------------------------- #
 # Chrome detection
 # --------------------------------------------------------------------------- #
-def detect_pinned(frames: list[np.ndarray], cfg: Config) -> tuple[int, int, dict]:
-    """Rows of pinned chrome at top and bottom, measured across the session.
+def detect_pinned(frames: list[np.ndarray], cfg: Config,
+                  chrome_max_fraction: float = 0.25) -> tuple[int, int, dict]:
+    """Measure the BOTTOM pinned bar (reply box) from the frames themselves.
 
-    Pinned chrome is identical at the SAME row index in consecutive frames -- it
-    does not move, so searching with the scroll shift applied finds nothing. The
-    threshold is relative to the pair's median row difference: a real reply box
-    has a blurred backdrop and a ticking counter, so its rows differ by 1-3 luma
-    levels while content rows differ by 20-40. An absolute cut at 3 missed the
-    reply box entirely, which is exactly how the same footer got copied into
-    every seam.
+    Only the bottom. The bottom bar is reliably detectable because the frame edge
+    is the bar edge: whatever is pinned there does not move, and the content above
+    it does.
+
+    The TOP bar is deliberately NOT guessed here. Measured attempts to infer it
+    from pixels fail on real input: a top bar is not flat inside (it has a header
+    block, icons, a status strip), the row under it can legitimately be a blank
+    line, and a row-profile comparison cannot separate 0.86 "bar-like" coverage
+    from 0.90 "dense text" coverage. On a device the answer is known exactly from
+    the window insets, so it is passed in (`--status-px`) instead of guessed. A
+    wrong top crop costs rows on EVERY screen, so guessing is the worst option.
     """
     if len(frames) < 2:
         return 0, 0, {}
-    tops, bottoms = [], []
-    for i in range(1, min(len(frames), 3)):
+    bottoms = []
+    for i in range(1, min(len(frames), 4)):
         a, b = frames[i - 1], frames[i]
         if a.shape != b.shape:
             continue
         diff = np.abs(a - b).mean(axis=1)
         thr = float(np.median(diff)) * cfg.pinned_rel_threshold
-        limit = int(a.shape[0] * cfg.chrome_max_fraction)
+        limit = int(a.shape[0] * chrome_max_fraction)
         small = diff < thr
-        top = 0
-        while top < limit and small[top]:
-            top += 1
         bottom = 0
         while bottom < limit and small[len(small) - 1 - bottom]:
             bottom += 1
-        tops.append(top)
         bottoms.append(bottom)
-    if not tops:
+
+    if not bottoms:
         return 0, 0, {}
-    # MEDIAN run across pairs. Chrome is constant for the session, so the real
-    # capture measured [242, 240, 242, 242]: min() leaves 2 rows of the reply box
-    # inside the content (a duplicated sliver at every seam) and max() cuts 2 rows
-    # of real text when one pair measures long. The median is robust to one bad
-    # pair without being biased to either extreme.
-    # LOWER median: with two pairs an upper median takes the larger measurement,
-    # which is the over-crop this guards against. On the real four-pair capture
-    # [242,240,242,242] the lower median is still 242.
+
     def consensus(xs):
         return sorted(xs)[(len(xs) - 1) // 2]
 
-    top_run, bottom_run = consensus(tops), consensus(bottoms)
-    top = top_run if top_run >= 40 else 0
-    bottom = bottom_run if bottom_run >= 40 else 0
-    return top, bottom, {"runs_top": tops, "runs_bottom": bottoms}
+    bottom_run = consensus(bottoms)
+    bottom_run = bottom_run if bottom_run >= MIN_BAR_ROWS else 0
+    return 0, bottom_run, {"runs_bottom": bottoms}
 
 
 # --------------------------------------------------------------------------- #

@@ -14,6 +14,14 @@ data class CoreConfig(
      * test that survives content differences (video posts vs text posts).
      */
     val maxConfidenceRatio: Double = 0.55,
+    /**
+     * Maximum mean absolute luma error for two rows to count as the same content.
+     *
+     * Shared by the matcher (as its acceptance gate) and by the tolerant
+     * classifier (to decide whether two screens share content at all), so the two
+     * cannot disagree about what "matching" means.
+     */
+    val maxMae: Double = 6.0,
     /** Best valley must beat the second, non-adjacent valley by this factor. */
     val minAmbiguityGap: Double = 1.25,
     val overlapMinAbs: Int = 96,

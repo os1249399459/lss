@@ -1,0 +1,15 @@
+{
+  "width": 1080,
+  "screen_height": 2400,
+  "step": 800,
+  "screens": 3,
+  "content_height": 2050,
+  "overlap_y": 1250,
+  "top_bar_height": 150,
+  "bottom_bar_height": 200,
+  "expected_content_height": 3650,
+  "expected_output_height": 4000,
+  "first_content_top": 0,
+  "stitched_expected": 3650,
+  "note": "expected_output_height = top_bar + content + bottom_bar (the full page, bars included). A stitch that excludes pinned chrome must instead equal expected_content_height = content_height + (screens-1)*step. The matcher must recover step with 0 px error because the page is deterministic."
+}
