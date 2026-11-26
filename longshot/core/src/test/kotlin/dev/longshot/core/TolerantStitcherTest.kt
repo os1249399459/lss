@@ -98,10 +98,43 @@ class TolerantStitcherTest {
             frames,
             listOf(KeepRange.FULL, KeepRange.FULL, KeepRange(top = 0, bottom = 150)),
         )
-        // The last screen contributes S rows, so a bottom crop only shows up when
-        // it removes more than the S rows already discarded.
+        // The last screen contributes only its S new rows, so a crop smaller than S
+        // removes rows that were never appended: nothing changes. This is the retain
+        // rule, and it is asserted rather than left implicit.
         assertTrue(trimmed.contentRows <= auto.contentRows)
         assertEquals(auto.contentRows - (150 - 400).coerceAtLeast(0), trimmed.contentRows)
+    }
+
+    @Test
+    fun `a bottom crop past the overlap is reported, not silently shortened`() {
+        // Measured behaviour, not a guess: the last screen contributes only its S
+        // new rows, so cropping less than S removes rows that were never appended
+        // (output unchanged), and cropping MORE than S eats into the overlap the
+        // pair needs — which is a seam failure, not a shorter image.
+        val frames = listOf(0, 400, 800).map { page.frame(it, screenRows) }
+        val auto = stitcher.stitch(frames, full(3))
+
+        val small = stitcher.stitch(
+            frames,
+            listOf(KeepRange.FULL, KeepRange.FULL, KeepRange(top = 0, bottom = 300)),
+        )
+        assertEquals("a crop under one step changes nothing", auto.contentRows, small.contentRows)
+
+        val tooMuch = stitcher.stitch(
+            frames,
+            listOf(KeepRange.FULL, KeepRange.FULL, KeepRange(top = 0, bottom = 700)),
+        )
+        // 900 - 700 = 200 kept, and S was 400, so the pair can no longer align.
+        assertTrue(
+            "cropping past the overlap must be reported",
+            tooMuch.flags.anyFailure,
+        )
+        assertTrue(
+            tooMuch.pairs.any {
+                it.status == PairStatus.SuspectedMissingScreen ||
+                    it.status == PairStatus.OverlapTooSmall
+            },
+        )
     }
 
     @Test

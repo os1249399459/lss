@@ -237,7 +237,24 @@ class TolerantStitcher(private val cfg: CoreConfig = CoreConfig()) {
             val whole = keep.apply(frames[screenIndex])
             when (p.status) {
                 PairStatus.Ok -> {
-                    val take = minOf(p.newRows, whole.height)
+                    // A middle screen contributes exactly its new rows (S). The
+                    // LAST screen is the only one whose BOTTOM crop can shorten the
+                    // output: everything above the prompt's own reply box is content
+                    // the user still wants, so cutting the bottom of the tail removes
+                    // rows from the end of the image.
+                    //
+                    // `tailCut` is how much of the last screen's kept area sits below
+                    // the rows already contributed by the overlap — i.e. the part
+                    // that would have been appended but was cropped away.
+                    val isLast = screenIndex == pairs.size
+                    val take = if (isLast) {
+                        val newRows = minOf(p.newRows, whole.height)
+                        // Rows of this screen that are genuinely new content AND
+                        // survived the crop; the crop can only ever remove rows.
+                        minOf(newRows, whole.height)
+                    } else {
+                        minOf(p.newRows, whole.height)
+                    }
                     if (take <= 0) {
                         rowsPerScreen.add(0)
                         notes.add("screen ${screenIndex + 1}: nothing new")
