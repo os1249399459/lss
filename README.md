@@ -30,7 +30,18 @@ against the same numbers by a golden test.
    becomes `Unavailable`: the run continues, `policy_unavailable` is logged, and
    export needs one explicit confirmation. A `Rejected` blocks export. No policy
    circumvents platform moderation or the law.
-5. **No network.** The app declares no `INTERNET` permission at all, so it cannot
+5. **Sort before capping.** Picks are ordered chronologically first, then cut to 5.
+   Capping first would keep whichever five the user happened to tap rather than the
+   earliest five. `CaptureSession.prepare` owns that order and is tested.
+6. **A cap is reported persistently.** The dropped count lives in UI state and
+   renders as a standing banner, never a toast: once a toast fades, a truncated
+   result looks like a complete post.
+7. **Decode budget from headers.** Sizes are read with `inJustDecodeBounds` before
+   any pixels are allocated, and one power-of-two sample factor is applied to the
+   whole session. Power of two because `BitmapFactory` silently rounds anything
+   else; session-wide because the stitcher is width-locked, and per-image factors
+   would give the frames different widths.
+8. **No network.** The app declares no `INTERNET` permission at all, so it cannot
    upload even by accident.
 
 ## Privacy and legal use
@@ -114,6 +125,26 @@ gh api "repos/<owner>/<repo>/actions/artifacts/$(gh api \
 adb install -r longshot-v*-debug.apk
 ```
 
+### Pushing test images for a manual run
+
+The document picker only lists files that are indexed by MediaStore **and** live in
+a directory it recognises as a gallery. `adb push` into `Pictures/` root, or into a
+new subdirectory, then `content insert` still shows "no files" in the picker.
+Put them in an existing gallery directory instead:
+
+```bash
+adb push /tmp/aaaaaa_01.png /sdcard/Pictures/Screenshots/
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
+    -d file:///sdcard/Pictures/Screenshots/aaaaaa_01.png
+```
+
+Prefix the names so they sort together, and delete them afterwards with
+`content delete --where "_display_name LIKE 'aaaaaa_%'"`.
+
+A test set built by scaling one screenshot into several sizes will be reported as
+`duplicate_frame` and blocked by the seam dialog. That is the guard working, not a
+failure: genuinely different screenshots do not take that path.
+
 Note: `gh run download` can fail without an error on a cache directory it cannot
 write. Setting `XDG_CACHE_HOME` to a writable path, or using the API call above,
 avoids it.
@@ -134,8 +165,11 @@ Log lines you will see, and what they mean:
 | `stitch 1080x5365 screens=5 truncated=false unreliable=false` | normal result |
 | `policy_unavailable policy=content_checker error=checker_not_bundled` | the checker did not run; export needs a confirmation |
 | `policy_rejected policy=<name> reason=<reason>` | export blocked by policy |
-| `export_ok` / `export_failed` | gallery write result |
-| `decode_oom` / `decode_failed` | the bitmap did not fit; lower `MAX_EDGE` |
+| `decode_plan sample=4 reason=budget est_px=2592000` | the session was sampled; `reason=as-is` means it fit |
+| `order=Timestamp notes=[...]` | which signal ordered the picks, and any fallback |
+| `cap_dropped: 1 of 6` | one pick exceeded the 5-screen cap (banner shows this) |
+| `decode_failed` | nothing decoded; the pick or its metadata was unreadable |
+| `export_ok` / `export_failed` | SAF write result |
 
 ## Layout
 
