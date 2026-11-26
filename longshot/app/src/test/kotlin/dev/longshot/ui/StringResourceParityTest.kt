@@ -84,6 +84,33 @@ class StringResourceParityTest {
     }
 
     @Test
+    fun `the truncation sentence formats correctly in both languages`() {
+        // The acceptance list pins these two sentences, so they are formatted exactly
+        // as Android would and compared verbatim.
+        assertEquals(
+            "Truncated at 5 screens. 1 picked screenshot(s) were not used.",
+            String.format(en.getValue("truncation_notice"), 5, 1),
+        )
+        assertEquals(
+            "已截断至5屏。有1张选中的截图未被使用。",
+            String.format(zh.getValue("truncation_notice"), 5, 1),
+        )
+    }
+
+    @Test
+    fun `the seam dialog formats in Chinese without leaking placeholders`() {
+        // XML stores the newline as the two characters \ and n; Android converts it
+        // at render time, so the test does the same before comparing.
+        val template = zh.getValue("seam_error_message").replace("\\n", "\n")
+        val out = String.format(template, 1, 2, zh.getValue("seam_reason_missing_screen"))
+        assertEquals(
+            "第 1 屏与第 2 屏之间拼接失败。\n未找到重叠区域，您可能漏截了一屏。\n请重新截图或调整裁剪范围。",
+            out,
+        )
+        assertTrue("no % may survive formatting", !out.contains("%"))
+    }
+
+    @Test
     fun `Chinese strings carry no untranslated English sentences`() {
         // Short tokens that are legitimately identical (PNG, LongShot, Picture paths)
         // are allowed; a long run of ASCII words inside a zh string is a miss.
