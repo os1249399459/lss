@@ -128,27 +128,25 @@ fun EditorScreen(
                         "EditorUi",
                         "active=$active allowed=$allowed edge=$edge",
                     )
-                    // Fixed-height card: a bare Row of weight(1f) buttons inside a
-                    // scroll column measured 0 px and never appeared on the device.
-                    Card(Modifier.fillMaxWidth().height(48.dp)) {
-                        Row(
-                            Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            for (e in allowed) {
-                                val label = if (e == CropEdge.Top) "Top line" else "Bottom line"
-                                if (e == edge) {
-                                    Button(
-                                        onClick = { viewModel.setActiveEdge(e) },
-                                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    ) { Text(label, maxLines = 1) }
-                                } else {
-                                    OutlinedButton(
-                                        onClick = { viewModel.setActiveEdge(e) },
-                                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    ) { Text(label, maxLines = 1) }
-                                }
-                            }
+                    // Plain single button per allowed edge, no Card and no weight:
+                    // the Card+weight(1f)+fillMaxHeight combination composed (proved
+                    // by the log) but measured to zero height inside this scrolling
+                    // column, so nothing was drawn. A plain Button always has an
+                    // intrinsic height.
+                    for (e in allowed) {
+                        val label = if (e == CropEdge.Top) "Edit TOP line" else "Edit BOTTOM line"
+                        val isActive = e == edge
+                        val onClick = { viewModel.setActiveEdge(e) }
+                        if (isActive) {
+                            Button(
+                                onClick = onClick,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("$label (selected)", maxLines = 1) }
+                        } else {
+                            OutlinedButton(
+                                onClick = onClick,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text(label, maxLines = 1) }
                         }
                     }
                     CropLineEditor(
