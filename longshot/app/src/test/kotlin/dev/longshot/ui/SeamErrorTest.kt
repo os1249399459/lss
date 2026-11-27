@@ -34,9 +34,16 @@ class SeamErrorTest {
         detail = reason,
     )
 
-    private fun result(vararg statuses: PairStatus): EditResult {
-        val pairs = statuses.mapIndexed { i, s -> pair(i + 1, s) }
-        val flags = StitchFlags.of(statuses.toList(), truncated = false)
+    /** Variant that also carries each pair's matcher reason, for the complex-seam case. */
+    private fun resultWithReasons(vararg entries: Pair<PairStatus, String>): EditResult =
+        build(entries.mapIndexed { i, (status, reason) -> pair(i + 1, status, reason) })
+
+    private fun result(vararg statuses: PairStatus): EditResult =
+        build(statuses.mapIndexed { i, s -> pair(i + 1, s) })
+
+    private fun build(pairs: List<PairResult>): EditResult {
+        val statuses = pairs.map { it.status }
+        val flags = StitchFlags.of(statuses, truncated = false)
         return EditResult(
             result = TolerantResult(
                 stitched = Stitched(1, 1, byteArrayOf(0), listOf(1), emptyList(), 1, false),
@@ -97,7 +104,7 @@ class SeamErrorTest {
         // P8.5.1: the status is Unreliable (same as a blurry seam), so the ONLY way to
         // tell them apart is the matcher's reason string.
         val e = SeamError.from(
-            result(PairStatus.Unreliable, reason = "complex_seam_unmatchable(1D mad=0.84)")
+            resultWithReasons(PairStatus.Unreliable to "complex_seam_unmatchable(1D mad=0.84)")
         )!!
         assertEquals(R.string.seam_reason_complex, e.reasonRes)
         assertTrue("must be flagged as a complex seam", e.isComplexSeam)
