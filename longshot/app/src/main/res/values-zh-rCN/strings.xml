@@ -54,6 +54,8 @@
     <string name="action_change_screens">更换截图</string>
     <string name="seam_reason_overlap_too_small">重叠区域过小。</string>
     <string name="seam_reason_missing_screen">未找到重叠区域，您可能漏截了一屏。</string>
+    <string name="seam_reason_complex">无法找到重叠区域。这通常发生在截取包含嵌套图片或复杂引用的回复时。请确保连续截图之间有足够的相同内容并重新截取。</string>
+    <string name="action_ok">确定</string>
     <string name="seam_reason_unreliable">重叠区域过于模糊，请确认接缝处没有视频或动图。</string>
     <string name="seam_reason_duplicate">重复的截图。</string>
     <string name="seam_reason_low_texture">画面纹理过少，无法对齐。</string>

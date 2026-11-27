@@ -54,6 +54,10 @@
     <string name="action_change_screens">Change screens</string>
     <string name="seam_reason_overlap_too_small">Overlap too small.</string>
     <string name="seam_reason_missing_screen">No overlap found. You may have missed a screen.</string>
+    <!-- P8.5.1: both 2D and the 1D fallback failed. The wording is pinned by the
+         acceptance list, so it is one exact sentence rather than a composition. -->
+    <string name="seam_reason_complex">Failed to find overlap. This often happens with screenshots of images or complex replies. Please re-capture ensuring consecutive screens have enough identical content.</string>
+    <string name="action_ok">OK</string>
     <string name="seam_reason_unreliable">Overlap is too blurry. Ensure there are no videos/animated GIFs at the seam.</string>
     <string name="seam_reason_duplicate">Duplicate screen.</string>
     <string name="seam_reason_low_texture">Too little texture to align.</string>

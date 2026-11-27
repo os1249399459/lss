@@ -20,6 +20,14 @@ data class SeamError(
     val screenTo: Int,
     /** Localizable reason; the dialog formats this id with `R.string.seam_error_message`. */
     @StringRes val reasonRes: Int,
+    /**
+     * True when both matchers failed on a nested-image seam.
+     *
+     * The dialog uses it to drop the "adjust the crop" advice: adjusting a crop cannot
+     * help when there is no overlap to begin with, only a re-capture with more shared
+     * content can.
+     */
+    val isComplexSeam: Boolean = false,
 ) {
     companion object {
         /**
@@ -30,6 +38,20 @@ data class SeamError(
          */
         fun from(result: EditResult): SeamError? {
             for (p in result.result.pairs) {
+                // A seam where BOTH strategies failed gets its own message: the
+                // matcher says why in `match.reason`, and that distinction is the
+                // difference between "you scrolled too far" and "this screen is a
+                // nested image, re-capture with more shared content". The status is
+                // the same (Unreliable / SuspectedMissingScreen), so it has to be
+                // read from the reason.
+                if (p.match.reason.startsWith("complex_seam_unmatchable")) {
+                    return SeamError(
+                        screenFrom = p.index,
+                        screenTo = p.index + 1,
+                        reasonRes = R.string.seam_reason_complex,
+                        isComplexSeam = true,
+                    )
+                }
                 val reason: Int? = when (p.status) {
                     PairStatus.Ok -> null
                     PairStatus.OverlapTooSmall -> R.string.seam_reason_overlap_too_small

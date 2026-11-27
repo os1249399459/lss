@@ -78,22 +78,29 @@ fun EditorScreen(
     // so the user is told before they can export, not by a coloured line inside a
     // 5000 px preview.
     state.seamError?.let { err ->
+        // One button, and for a nested-image seam the message carries no "adjust the
+        // crop" advice: there is no overlap to adjust, so the only remedy is a
+        // re-capture. The wording is pinned by the acceptance list.
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { /* blocking by design: no dismiss */ },
             title = { Text(stringResource(R.string.seam_error_title)) },
             text = {
                 Text(
-                    stringResource(
-                        R.string.seam_error_message,
-                        err.screenFrom,
-                        err.screenTo,
-                        stringResource(err.reasonRes),
-                    )
+                    if (err.isComplexSeam) {
+                        stringResource(R.string.seam_reason_complex)
+                    } else {
+                        stringResource(
+                            R.string.seam_error_message,
+                            err.screenFrom,
+                            err.screenTo,
+                            stringResource(err.reasonRes),
+                        )
+                    }
                 )
             },
             confirmButton = {
                 TextButton(onClick = { viewModel.dismissSeamError() }) {
-                    Text(stringResource(R.string.action_change_screens))
+                    Text(stringResource(R.string.action_ok))
                 }
             },
         )

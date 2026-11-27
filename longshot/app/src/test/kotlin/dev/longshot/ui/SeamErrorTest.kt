@@ -11,6 +11,7 @@ import dev.longshot.core.TolerantResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,13 +25,13 @@ import org.junit.Test
  */
 class SeamErrorTest {
 
-    private fun pair(index: Int, status: PairStatus) = PairResult(
+    private fun pair(index: Int, status: PairStatus, reason: String = status.name) = PairResult(
         index = index,
-        match = Match.reject(status.name),
+        match = Match.reject(reason),
         status = status,
         overlap = 100,
         newRows = 0,
-        detail = status.name,
+        detail = reason,
     )
 
     private fun result(vararg statuses: PairStatus): EditResult {
@@ -89,6 +90,24 @@ class SeamErrorTest {
             assertTrue("$s must block export", e != null)
             assertTrue("$s must carry a reason id", e!!.reasonRes != 0)
         }
+    }
+
+    @Test
+    fun `a seam where both matchers failed gets the nested-image message`() {
+        // P8.5.1: the status is Unreliable (same as a blurry seam), so the ONLY way to
+        // tell them apart is the matcher's reason string.
+        val e = SeamError.from(
+            result(PairStatus.Unreliable, reason = "complex_seam_unmatchable(1D mad=0.84)")
+        )!!
+        assertEquals(R.string.seam_reason_complex, e.reasonRes)
+        assertTrue("must be flagged as a complex seam", e.isComplexSeam)
+    }
+
+    @Test
+    fun `an ordinary unreliable seam is NOT flagged as a complex seam`() {
+        val e = SeamError.from(result(PairStatus.Unreliable))!!
+        assertEquals(R.string.seam_reason_unreliable, e.reasonRes)
+        assertFalse(e.isComplexSeam)
     }
 
     @Test

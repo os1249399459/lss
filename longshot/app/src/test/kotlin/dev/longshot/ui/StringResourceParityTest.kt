@@ -111,6 +111,25 @@ class StringResourceParityTest {
     }
 
     @Test
+    fun `the complex-seam sentence is verbatim in both languages`() {
+        // P8.5.1 pins this text, so a translation "improvement" must fail the build.
+        assertEquals(
+            "Failed to find overlap. This often happens with screenshots of images or " +
+                "complex replies. Please re-capture ensuring consecutive screens have " +
+                "enough identical content.",
+            en.getValue("seam_reason_complex"),
+        )
+        assertEquals(
+            "无法找到重叠区域。这通常发生在截取包含嵌套图片或复杂引用的回复时。" +
+                "请确保连续截图之间有足够的相同内容并重新截取。",
+            zh.getValue("seam_reason_complex"),
+        )
+        // A single-button dialog needs this label in both languages.
+        assertEquals("OK", en.getValue("action_ok"))
+        assertEquals("确定", zh.getValue("action_ok"))
+    }
+
+    @Test
     fun `Chinese strings carry no untranslated English sentences`() {
         // Short tokens that are legitimately identical (PNG, LongShot, Picture paths)
         // are allowed; a long run of ASCII words inside a zh string is a miss.

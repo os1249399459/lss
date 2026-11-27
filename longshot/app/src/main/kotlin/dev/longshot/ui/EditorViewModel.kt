@@ -47,6 +47,14 @@ data class EditorState(
      */
     val seamError: SeamError? = null,
     /**
+     * True when the CURRENT result contains a seam that could not be matched.
+     *
+     * Separate from [seamError] because dismissing the dialog must not unlock export:
+     * the pixels are still wrong, and the dialog is a notification, not a repair. Only
+     * a new recompute (after changing crops or screens) clears this.
+     */
+    val seamUnresolved: Boolean = false,
+    /**
      * How many picked screenshots the 5-screen cap discarded.
      *
      * Kept in state (not a toast) because the acceptance rule is a PERSISTENT
@@ -101,7 +109,7 @@ data class EditorState(
         }
 
     val exportBlocked: Boolean
-        get() = seamError != null || rejectedByPolicy
+        get() = seamUnresolved || rejectedByPolicy
 
     /** Content policy said no: export stays off regardless of anything else. */
     val rejectedByPolicy: Boolean
@@ -293,6 +301,7 @@ class EditorViewModel : ViewModel() {
      * Clears the error for THIS result only; the next recompute re-derives it, so a
      * still-broken seam warns again rather than being silenced for the session.
      */
+    /** Hides the dialog. The seam is still broken, so export stays blocked. */
     fun dismissSeamError() {
         _state.value = _state.value.copy(seamError = null)
     }
@@ -326,6 +335,7 @@ class EditorViewModel : ViewModel() {
             )
         }
         val warning = if (result.cropBreaksOverlap) R.string.crop_breaks_overlap else 0
+        val seam = SeamError.from(result)
         Log.i(
             TAG,
             "recompute ${result.stitched.width}x${result.stitched.height} " +
@@ -336,7 +346,10 @@ class EditorViewModel : ViewModel() {
             result = result,
             policy = decision,
             cropWarning = warning,
-            seamError = SeamError.from(result),
+            seamError = seam,
+            // Derived from the result, not from the dialog: closing the dialog is not
+            // a fix, and only the next recompute can clear this.
+            seamUnresolved = seam != null,
         )
     }
 
