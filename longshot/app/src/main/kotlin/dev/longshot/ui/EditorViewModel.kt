@@ -112,9 +112,10 @@ data class EditorState(
         get() = seamUnresolved || rejectedByPolicy
 
     /** Why export is off, so the button text names the real cause. */
-    @androidx.annotation.StringRes
+    // The annotation goes on the getter: a property without a backing field cannot
+    // carry a target-restricted annotation.
     val exportBlockedReason: Int
-        get() = when {
+        @androidx.annotation.StringRes get() = when {
             rejectedByPolicy -> dev.longshot.R.string.export_blocked
             seamUnresolved -> dev.longshot.R.string.export_blocked_seam
             else -> 0
