@@ -295,7 +295,9 @@ fun EditorScreen(
                 Text(
                     stringResource(
                         when {
-                            state.exportBlocked -> R.string.export_blocked
+                            state.exportBlocked ->
+                                state.exportBlockedReason.takeIf { it != 0 }
+                                    ?: R.string.export_blocked
                             state.exportNeedsConfirm -> R.string.export_needs_confirm
                             else -> R.string.export_png
                         }

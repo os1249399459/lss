@@ -79,6 +79,9 @@
     <!-- Export -->
     <string name="export_png">Export PNG</string>
     <string name="export_blocked">Export blocked by policy</string>
+    <!-- Export blocked because a seam is still unresolved. The policy wording is
+         wrong for this case and told the user to look at the wrong thing. -->
+    <string name="export_blocked_seam">Fix the seam before exporting</string>
     <string name="export_needs_confirm">Confirm above to export</string>
     <string name="export_cancelled">Export cancelled</string>
     <string name="export_failed">Export failed</string>

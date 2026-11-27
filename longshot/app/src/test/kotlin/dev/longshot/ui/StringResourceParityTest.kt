@@ -127,6 +127,10 @@ class StringResourceParityTest {
         // A single-button dialog needs this label in both languages.
         assertEquals("OK", en.getValue("action_ok"))
         assertEquals("确定", zh.getValue("action_ok"))
+        // Export blocked by an unresolved seam must not reuse the policy wording: the
+        // user was being told to look at the wrong cause.
+        assertTrue(en.getValue("export_blocked_seam") != en.getValue("export_blocked"))
+        assertTrue(zh.getValue("export_blocked_seam") != zh.getValue("export_blocked"))
     }
 
     @Test

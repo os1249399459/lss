@@ -111,6 +111,15 @@ data class EditorState(
     val exportBlocked: Boolean
         get() = seamUnresolved || rejectedByPolicy
 
+    /** Why export is off, so the button text names the real cause. */
+    @androidx.annotation.StringRes
+    val exportBlockedReason: Int
+        get() = when {
+            rejectedByPolicy -> dev.longshot.R.string.export_blocked
+            seamUnresolved -> dev.longshot.R.string.export_blocked_seam
+            else -> 0
+        }
+
     /** Content policy said no: export stays off regardless of anything else. */
     val rejectedByPolicy: Boolean
         get() = policy?.results?.any {
