@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,15 +21,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import dev.longshot.R
-
-/**
- * Drag a horizontal line over a screen to set how much of the top or bottom to
- * keep.
- *
- * A slider would be simpler, but a line is what the user is actually looking at:
- * "cut here, below the status bar" is a drag, not a percentage. The preview shows
- * the exact row cut and the resulting retained height, so the value is never
- * abstract.
 
 /** One row in the screen list, with reorder / delete controls. */
 @Composable

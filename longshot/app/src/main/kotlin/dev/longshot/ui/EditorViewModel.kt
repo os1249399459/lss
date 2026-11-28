@@ -33,8 +33,7 @@ data class EditorState(
     val busy: Boolean = false,
     /** String resource id shown in a snackbar, or 0 for none. */
     @androidx.annotation.StringRes val message: Int = 0,
-    /** Shown when a crop change broke a seam, per the acceptance rule. */
-    /** String resource id for the snackbar, or 0 for none. */
+    /** String resource id for the crop warning snackbar, or 0 for none. */
     @androidx.annotation.StringRes val cropWarning: Int = 0,
     /**
      * Blocking seam failure. P8.2 replaces red seam lines with a dialog: the same
