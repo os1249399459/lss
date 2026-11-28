@@ -58,6 +58,17 @@ object ContractKeys {
     const val INSUFFICIENT_OVERLAP = "insufficient_overlap"
 
     /**
+     * An overlap candidate WAS found, but neither strategy reached confidence.
+     *
+     * Distinct from [NO_OVERLAP] because the remedy differs and the user must be
+     * told which one applies: a candidate existed, so content was not skipped — the
+     * page was probably still loading, a GIF/video frame moved, or the region is
+     * visually ambiguous. The action is "re-shoot this pair after the page settles",
+     * not "re-shoot with more overlap".
+     */
+    const val UNRELIABLE = "unreliable"
+
+    /**
      * The frames carry so little structure that no strategy can align them.
      *
      * Never blocking on its own — it is reported alongside [NO_OVERLAP] — but the
@@ -68,8 +79,10 @@ object ContractKeys {
     /**
      * A keep range removed the region the neighbouring screen needed.
      *
-     * Only reachable through an explicit range, which v1.0.0 no longer exposes; kept
-     * so an old result cannot be misread as a matcher failure.
+     * Only reachable through an explicit crop range. v1.0.0 removes the manual crop
+     * UI, so this is unreachable in the shipping path; it is kept as a status so an
+     * older result cannot be misread as a matcher failure, but it is NOT one of the
+     * nine canonical keys.
      */
     const val RANGES_LEAVE_NO_OVERLAP = "ranges_leave_no_overlap"
 
@@ -97,14 +110,28 @@ object ContractKeys {
         DUPLICATE,
         NO_OVERLAP,
         INSUFFICIENT_OVERLAP,
-        RANGES_LEAVE_NO_OVERLAP,
+        UNRELIABLE,
+        LOW_TEXTURE,
     )
 
+    /**
+     * The NINE canonical keys.
+     *
+     * Low-texture and ranges-leave-no-overlap are intentionally excluded: neither is
+     * independently actionable (low texture always accompanies a no_overlap or
+     * insufficient_overlap verdict, and ranges are unreachable without a manual crop
+     * UI), so promoting them to the external vocabulary would only add ambiguity.
+     * They remain available as internal statuses.
+     */
     val ALL: List<String> = listOf(
         TOO_FEW_IMAGES, TRUNCATED,
         MATCH_2D, FALLBACK_1D,
-        DUPLICATE, NO_OVERLAP, INSUFFICIENT_OVERLAP, LOW_TEXTURE, RANGES_LEAVE_NO_OVERLAP,
+        DUPLICATE, NO_OVERLAP, INSUFFICIENT_OVERLAP, UNRELIABLE,
+        LOW_TEXTURE,
     )
+
+    /** Internal statuses that are not part of the external vocabulary. */
+    val INTERNAL_ONLY: List<String> = listOf(RANGES_LEAVE_NO_OVERLAP)
 }
 
 /**
@@ -123,7 +150,7 @@ object ContractMapping {
         PairStatus.DuplicateFrame -> ContractKeys.DUPLICATE
         PairStatus.SuspectedMissingScreen -> ContractKeys.NO_OVERLAP
         PairStatus.OverlapTooSmall -> ContractKeys.INSUFFICIENT_OVERLAP
-        PairStatus.Unreliable -> ContractKeys.NO_OVERLAP
+        PairStatus.Unreliable -> ContractKeys.UNRELIABLE
         PairStatus.LowTexture -> ContractKeys.LOW_TEXTURE
         PairStatus.RangesLeaveNoOverlap -> ContractKeys.RANGES_LEAVE_NO_OVERLAP
     }

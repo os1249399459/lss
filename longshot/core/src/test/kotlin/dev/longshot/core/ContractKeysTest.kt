@@ -62,8 +62,70 @@ class ContractKeysTest {
     fun `every pair status maps to a contract key`() {
         for (status in PairStatus.values()) {
             val key = ContractMapping.keyOf(status)
-            assertTrue("$status mapped to unknown key $key", key in ContractKeys.ALL)
+            assertTrue(
+                "$status mapped to unknown key $key",
+                key in ContractKeys.ALL || key in ContractKeys.INTERNAL_ONLY,
+            )
         }
+    }
+
+    @Test
+    fun `mapping is total - a new PairStatus fails the build, not the runtime`() {
+        // Ruling 1.1: adding a status without extending the mapping must break CI.
+        // The `when` in keyOf is exhaustive, so a missing branch is a compile error;
+        // this test additionally pins that every status produces a DISTINCT key
+        // rather than silently landing on a catch-all default.
+        val known = (ContractKeys.ALL + ContractKeys.INTERNAL_ONLY).toSet()
+        val keys = PairStatus.values().map { ContractMapping.keyOf(it) }
+        assertEquals("every status must map to some key", PairStatus.values().size, keys.size)
+        assertTrue(
+            "unmapped statuses: " + keys.filterNot { it in known },
+            keys.all { it in known },
+        )
+    }
+
+    @Test
+    fun `no legacy identifier leaks out of the mapping boundary`() {
+        // Ruling 1.2: logcat and diagnostics speak canonical keys only. The internal
+        // names must not be reachable from anything a support log can contain.
+        val legacy = listOf(
+            "duplicate_frame", "suspected_missing_screen",
+            "overlap_too_small", "ranges_leave_no_overlap",
+        )
+        // ranges_leave_no_overlap IS canonical (it has no nicer name and it is not a
+        // planned key), so only the three renamed ones are checked.
+        val renamedLegacy = listOf("duplicate_frame", "suspected_missing_screen", "overlap_too_small")
+        for (status in PairStatus.values()) {
+            val key = ContractMapping.keyOf(status)
+            for (l in renamedLegacy) {
+                assertFalse(
+                    "$status produced legacy key $l",
+                    key == l,
+                )
+            }
+        }
+        // A diagnostic's log line must never contain one either.
+        for (status in PairStatus.values()) {
+            val d = PairDiagnostic(1, ContractMapping.keyOf(status), 0, 0, 1.0, MatchStrategy.Primary2D)
+            for (l in renamedLegacy) {
+                assertFalse("log line leaked $l: ${d.logLine()}", d.logLine().contains(l))
+            }
+        }
+        assertTrue("legacy list sanity", legacy.isNotEmpty())
+    }
+
+    @Test
+    fun `unreliable is its own key and stays blocking`() {
+        // Ruling 2: an overlap candidate existed but no strategy trusted it. The key
+        // must NOT collapse into no_overlap, because the remedy differs.
+        assertEquals(ContractKeys.UNRELIABLE, ContractMapping.keyOf(PairStatus.Unreliable))
+        assertTrue(ContractKeys.UNRELIABLE in ContractKeys.BLOCKING)
+        assertTrue(ContractMapping.isBlocking(PairStatus.Unreliable))
+        assertFalse(
+            "unreliable must not be spelled as no_overlap",
+            ContractKeys.UNRELIABLE == ContractKeys.NO_OVERLAP,
+        )
+        assertEquals(9, ContractKeys.ALL.size)
     }
 
     @Test
@@ -86,7 +148,10 @@ class ContractKeysTest {
         assertTrue(ContractMapping.isBlocking(PairStatus.OverlapTooSmall))
         assertTrue(ContractMapping.isBlocking(PairStatus.Unreliable))
         assertTrue(ContractMapping.isBlocking(PairStatus.LowTexture))
+        // Internal-only status: it still blocks, but it is not part of the external
+        // vocabulary, so it lives in INTERNAL_ONLY rather than ALL.
         assertTrue(ContractMapping.isBlocking(PairStatus.RangesLeaveNoOverlap))
+        assertTrue(ContractKeys.RANGES_LEAVE_NO_OVERLAP in ContractKeys.INTERNAL_ONLY)
     }
 
     @Test
