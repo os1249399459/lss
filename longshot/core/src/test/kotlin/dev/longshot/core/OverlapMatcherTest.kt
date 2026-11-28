@@ -87,12 +87,23 @@ class OverlapMatcherTest {
     }
 
     @Test
-    fun `hint outside the true shift fails rather than guessing`() {
+    fun `a hint outside the true shift does NOT change the answer`() {
+        // Updated per Ruling 12.4. The old assertion ("a wrong hint must reject")
+        // encoded the pre-11.3 behaviour where a hint pruned the candidate set. Since
+        // Ruling 11.3 a hint may order evaluation but never remove evidence, so the
+        // correct expectation is full equality with the hintless result -- a stronger
+        // claim than the old one, because it forbids both spurious rejection and
+        // spurious acceptance.
         val a = page.frame(0, screenRows)
         val b = page.frame(400, screenRows)
-        // A hint of 200 excludes 400 by more than the 35% tolerance.
-        val m = matcher.match(a, b, hint = 200)
-        assertFalse("accepted a shift outside the hinted band", m.accepted)
+        val hintless = matcher.match(a, b)
+        for (hint in intArrayOf(200, 400, 5000)) {
+            val hinted = matcher.match(a, b, hint = hint)
+            assertEquals("hint=$hint changed the verdict", hintless.accepted, hinted.accepted)
+            if (hintless.accepted) {
+                assertEquals("hint=$hint changed the shift", hintless.shift, hinted.shift)
+            }
+        }
     }
 
     @Test

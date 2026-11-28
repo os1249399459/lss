@@ -41,7 +41,14 @@ class RangeEditor(
      * insets on a device) via [seedTop].
      */
     fun seed(topInset: Int = 0): Chrome {
-        val chrome = ChromeDetector.detect(frames.filterIndexed { i, _ -> !removed[i] }, cfg)
+        // Ranges are the MATCHING domain and stay symmetric. Keeping the top on the
+        // first frame here breaks the shift's frame of reference: with top=132 the
+        // measured shift came out 1001 instead of 869, off by exactly the kept rows.
+        // The chrome is put BACK at composition time instead -- see TolerantStitcher,
+        // which prepends the first frame's top rows and appends the last frame's
+        // bottom rows AFTER the stitch, where no measurement depends on them.
+        val live = frames.filterIndexed { i, _ -> !removed[i] }
+        val chrome = ChromeDetector.detect(live, cfg, declaredTop = topInset)
         val top = topInset.coerceAtLeast(chrome.top)
         for (i in frames.indices) {
             // Never overwrite an edit the user made.
@@ -105,6 +112,16 @@ class RangeEditor(
      * range change on screen N affects the pair before it AND the pair after it,
      * and a local patch gets one of them wrong.
      */
+    /**
+     * Whether [recompute] re-attaches the first screen's top rows and the last
+     * screen's bottom rows.
+     *
+     * Off by default: chrome is excluded from the matching ranges precisely because a
+     * pinned bar does not move, and a caller that wants the raw content geometry (or a
+     * test asserting it) gets that. The app turns it on for the finished image.
+     */
+    var restoreChromeInOutput: Boolean = false
+
     fun recompute(): EditResult {
         val order = live
         val liveFrames = order.map { frames[it] }
@@ -114,6 +131,23 @@ class RangeEditor(
             ranges = liveRanges,
             maxScreens = maxScreens,
         )
+        // PUT THE CHROME BACK (the product wants the page, not just its content).
+        //
+        // Chrome is excluded from the MATCHING ranges because a pinned bar does not
+        // move between screens and therefore corrupts the MAE landscape (measured on a
+        // real X capture: SEAM rejected with bottom=0, accepted at shift=869 once the
+        // 242-row reply bar was excluded). But the finished image must show the real
+        // top and bottom of the page, so the first frame's top rows and the last
+        // frame's bottom rows are re-attached HERE, after every measurement is done.
+        // Doing it here cannot shift any measured value, which is why the ranges above
+        // stay symmetric.
+        val withChrome = if (!restoreChromeInOutput) result.stitched else restoreChrome(
+            stitched = result.stitched,
+            firstFrame = liveFrames.firstOrNull(),
+            lastFrame = liveFrames.lastOrNull(),
+            firstTop = liveRanges.firstOrNull()?.top ?: 0,
+            lastBottom = liveRanges.lastOrNull()?.bottom ?: 0,
+        )
         // Map pair indices back to original screen indices for the UI.
         val pairs = result.pairs.mapIndexed { i, p ->
             p.copy(index = order.getOrElse(i + 1) { p.index })
@@ -122,11 +156,62 @@ class RangeEditor(
             it.status == PairStatus.RangesLeaveNoOverlap || it.status == PairStatus.OverlapTooSmall
         }
         return EditResult(
-            result = result.copy(pairs = pairs),
+            result = result.copy(pairs = pairs, stitched = withChrome),
             /** True when a crop change removed the overlap a pair needed. */
             cropBreaksOverlap = broken.isNotEmpty(),
             firstBrokenScreen = broken.firstOrNull()?.index,
             liveScreenIndices = order,
+        )
+    }
+
+/**
+     * Re-attaches the top chrome of the first screen and the bottom chrome of the last.
+     *
+     * No measurement depends on the result: this runs after stitching, so it cannot
+     * move a shift. It is also skipped when the top/bottom were not excluded from the
+     * ranges in the first place, so a caller that wants the bare content still gets it.
+     */
+    private fun restoreChrome(
+        stitched: Stitched,
+        firstFrame: Frame?,
+        lastFrame: Frame?,
+        firstTop: Int,
+        lastBottom: Int,
+    ): Stitched {
+        if (firstFrame == null || lastFrame == null) return stitched
+        val head = listOfNotNull(firstFrame.takeIf { firstTop > 0 })
+            .flatMap { f -> (0 until minOf(firstTop, f.height)).map { row -> row } }
+        val tail = listOfNotNull(lastFrame.takeIf { lastBottom > 0 })
+            .flatMap { f -> ((f.height - minOf(lastBottom, f.height)) until f.height).map { row -> row } }
+        if (head.isEmpty() && tail.isEmpty()) return stitched
+
+        val source = if (head.isNotEmpty()) firstFrame else lastFrame!!
+        val extraRows = head.size + tail.size
+        val out = ByteArray((stitched.contentRows + extraRows) * stitched.width)
+        var outRow = 0
+        // Top chrome from the first frame.
+        for (r in head) {
+            System.arraycopy(source.data, r * stitched.width, out, outRow * stitched.width, stitched.width)
+            outRow++
+        }
+        // The stitched content.
+        System.arraycopy(
+            stitched.data, 0, out, outRow * stitched.width,
+            stitched.contentRows * stitched.width,
+        )
+        outRow += stitched.contentRows
+        // Bottom chrome from the last frame.
+        for (r in tail) {
+            System.arraycopy(
+                lastFrame.data, r * stitched.width,
+                out, outRow * stitched.width, stitched.width,
+            )
+            outRow++
+        }
+        return stitched.copy(
+            data = out,
+            height = outRow,
+            contentRows = outRow,
         )
     }
 }

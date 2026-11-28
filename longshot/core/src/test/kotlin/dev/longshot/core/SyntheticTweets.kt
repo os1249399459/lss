@@ -52,6 +52,63 @@ object SyntheticTweets {
          * produce it, making it a second empty entry in the contract table.
          */
         INSUFFICIENT("h", "non-zero overlap below the minimum ratio"),
+
+        /**
+         * INTENDED as genuinely 2D-hostile: image blocks dominate, text is sparse.
+         *
+         * STATUS: NOT YET QUALIFYING. Measured on seed 20251128, step 400, the 2D path
+         * still recovers the offset exactly (MAE 0.00). The attempt to make 2D fail by
+         * making the blocks periodic along y also failed: a 130-row text strip inside a
+         * 1200-row screen is enough signal for MAE to lock on, because the strip's
+         * period (780) does not divide the 400-row step, so it identifies the shift
+         * uniquely.
+         *
+         * Recorded rather than forced: twisting the fixture until 2D breaks would test
+         * a situation no real screenshot produces. The fallback therefore still has no
+         * synthetic coverage, and that gap is open pending a ruling.
+         */
+        C2_HOSTILE("c2", "image-heavy; 2D still succeeds (not yet a 2D-hostile fixture)"),
+
+        /**
+         * Real overlap whose shared region is pure background (Ruling 8.2).
+         *
+         * Two distinct text blocks separated by a large blank band, with the slice
+         * step chosen so the OVERLAP falls entirely inside the blank band. Every
+         * position in the window then matches perfectly, so there is no prominent
+         * peak, yet the content genuinely exists -- the position is simply
+         * unresolvable. Must classify `unreliable`, NOT `no_overlap`: telling the user
+         * to re-shoot with overlap would be wrong, the overlap is not missing.
+         */
+        BLANK_OVERLAP("i", "real overlap that lies in a blank band"),
+
+        /**
+         * Sparse content with a small drift (Ruling 15.5.1).
+         *
+         * A mostly-white page with a little text. Its masked residual stays small in
+         * absolute terms even when unrelated, which is the case that kills any
+         * "flat + low MAE => no_overlap" band: this pair is a GENUINE match and must
+         * be accepted.
+         */
+        SPARSE("j", "sparse content, mostly background"),
+
+        /**
+         * Unrelated pages under drift (Ruling 15.5.2 / 14.5).
+         *
+         * Two different pages, one rendered with horizontal drift. Expected: blocking.
+         * If it false-accepts, that is documented, not tuned away.
+         */
+        CONTAMINATED_UNRELATED("k", "unrelated pages, one drifted"),
+
+        /**
+         * A single speck of ink (Ruling 16.2 zero-degeneracy probe).
+         *
+         * Content mass is one pixel cluster. No statistic may turn this into a
+         * confident verdict in either direction; the expected outcome is
+         * `unreliable` (uninformative), and it pulls OPPOSITE to variant (j), whose
+         * sparse-but-real content must be accepted. Both probes bind any future
+         * minimum-content-mass design.
+         */
+        SPECK("l", "one speck of ink, no usable content"),
     }
 
     /** Ground truth for one pair of adjacent screens. */
@@ -103,6 +160,10 @@ object SyntheticTweets {
     ): Fixture {
         require(step > 0) { "step must be positive" }
         require(screens >= 2) { "need at least two screens" }
+        // Variant (i) is about a SINGLE blank overlap. A third screen at step 600 lands
+        // back on a text phase, producing a 1-row plateau that matches correctly and is
+        // not what this variant tests. Two screens keeps the fixture honest.
+        val effectiveScreens = if (variant == Variant.BLANK_OVERLAP) 2 else screens
         val page = when (variant) {
             Variant.CLEAN_TEXT -> textPage(seed, dark)
             Variant.IMAGE_HEAVY -> imageHeavyPage(seed, dark)
@@ -112,19 +173,36 @@ object SyntheticTweets {
             Variant.JITTER -> textPage(seed, dark)
             Variant.AMBIGUOUS -> repetitivePage(seed, dark)
             Variant.INSUFFICIENT -> textPage(seed, dark)
+            Variant.C2_HOSTILE -> hostilePage(seed, dark)
+            Variant.BLANK_OVERLAP -> blankBandPage(seed, dark)
+            Variant.SPARSE -> sparsePage(seed, dark)
+            Variant.CONTAMINATED_UNRELATED -> textPage(seed, dark)
+            Variant.SPECK -> speckPage(dark)
         }
 
         // One table of slice offsets, used for BOTH the frames and the ground truth.
         // Computing them twice was the first version and the two copies disagreed for
         // the duplicate/zero-overlap variants, which is exactly the kind of drift a
         // harness must not have.
-        val offsets = IntArray(screens) { i ->
+        val offsets = IntArray(effectiveScreens) { i ->
             when (variant) {
                 // Overlap must land under what [CoreConfig.overlapMin] allows, so this
                 // variant ignores the caller's step: 1140 of 1200 rows leaves 60, which
                 // is below the 96-row floor and is the only way to reach
                 // `insufficient_overlap` at all.
                 Variant.INSUFFICIENT -> i * (SCREEN_ROWS - 60)
+                // Overlap inside the blank band, but each screen still carries its own
+                // text: screen 0 covers 1700..2900 (text above, blank below), screen 1
+                // covers 2300..3500. Shared rows 2300..2900 are pure paper, while each
+                // screen has unique content outside the overlap.
+                // Text block 0..500, blank 500..1200. Step 600 puts screen 1's text
+                // block at 600..1100: the 600 shared rows (600..1200) are blank in
+                // both, while the frames differ by where the text sits.
+                Variant.BLANK_OVERLAP -> i * 600
+                Variant.SPARSE -> i * 600
+                // Unrelated: each screen from its own page, one drifted.
+                Variant.CONTAMINATED_UNRELATED -> i * 600
+                Variant.SPECK -> i * 600
                 // Screen 1 and 2 are the SAME window: offset delta 0.
                 Variant.NEAR_DUPLICATE -> if (i <= 1) 0 else step
                 // Jump a whole screen plus a screen of content: no shared rows.
@@ -133,8 +211,25 @@ object SyntheticTweets {
             }
         }
 
-        val frames = offsets.map { slice(page, it) }
-        val pairs = (1 until screens).map { i ->
+        val frames = offsets.mapIndexed { i, offset ->
+            if (variant == Variant.CONTAMINATED_UNRELATED) {
+                // Two different pages; the second one carried a 4 px horizontal drift.
+                val own = textPage(seed + i * 1000L, dark)
+                val f = slice(own, offset)
+                if (i == 1) shiftHorizontally(f, driftPx = 4) else f
+            } else if (variant == Variant.SPARSE) {
+                slice(sparsePage(seed, dark), offset)
+            } else if (variant == Variant.ZERO_OVERLAP) {
+                // A missing screen means DIFFERENT content, not the same page sampled
+                // far away. Slicing one self-similar text page produced pairs whose
+                // claimed overlap genuinely matched (pixel MAE 3.19), so the earlier
+                // "false accept" was really a correct match of similar text.
+                slice(textPage(seed + i * 1000L, dark), offset)
+            } else {
+                slice(page, offset)
+            }
+        }
+        val pairs = (1 until effectiveScreens).map { i ->
             PairTruth(
                 pairIndex = i,
                 trueOffsetPx = offsets[i] - offsets[i - 1],
@@ -296,6 +391,141 @@ object SyntheticTweets {
             }
         }
         return page
+    }
+
+    /**
+     * Almost entirely one solid block, with a thin text strip.
+     *
+     * The block's rows are byte-identical on purpose: MAE over such a region is the
+     * same at every shift inside it, so the 2D landscape is flat there and only the
+     * narrow text strip carries information. Whether 2D can still find the peak
+     * through that strip is asserted by the fixture's own validity test rather than
+     * assumed.
+     */
+    private fun hostilePage(seed: Long, dark: Boolean, rows: Int = 9000): IntArray {
+        val page = IntArray(WIDTH * rows) { if (dark) 24 else 238 }
+        // A solid photo-like block covering most of every screen. Slight vertical
+        // gradient so it is not literally uniform, but identical along x.
+        var top = 0
+        while (top < rows) {
+            val height = minOf(900, rows - top)
+            val period = 260
+            for (y in top until top + height) {
+                // Periodic along y AND with within-row texture: MAE then finds the
+                // same score every `period` rows, so there is no single peak, while
+                // the block still clears the texture gate.
+                val phase = (y - top) % period
+                val v = 40 + (phase * 40 / period)
+                for (x in 20 until WIDTH - 20) {
+                    val t = if ((x * 37) % 13 < 6) -14 else 12
+                    page[y * WIDTH + x] = (v + t).coerceIn(0, 255)
+                }
+            }
+            top += height
+        }
+        // A thin strip of real text every 780 rows: the only distinguishable content.
+        val strip = 130
+        var y0 = 300
+        while (y0 + strip < rows) {
+            val band = IntArray(WIDTH * strip) { if (dark) 24 else 238 }
+            fillGlyphs(band, strip, java.util.Random(seed + y0), inkOf(dark))
+            System.arraycopy(band, 0, page, y0 * WIDTH, WIDTH * strip)
+            y0 += 780
+        }
+        return page
+    }
+
+    /**
+     * Frame 1 = text then background; frame 2 = background then text (Ruling 9.1).
+     *
+     * The SHARED region is pure background, but each FRAME carries half a screen of
+     * dense text, so the whole-frame edge-energy gate passes. This is a real shape: a
+     * chapter boundary where one capture ends in whitespace and the next begins in it.
+     *
+     * The earlier attempt wrongly demanded the whole FRAME be blank, which made the
+     * texture gate and the pixel-exactness requirement fight over the same pixels.
+     */
+    private fun blankBandPage(seed: Long, dark: Boolean, rows: Int = 9000): IntArray {
+        val paper = paperOf(dark)
+        val page = IntArray(WIDTH * rows) { paper }
+        // Alternate: text block (500 rows), blank block (700 rows), moving down.
+        val textRows = 500
+        val blankRows = 700
+        val pitch = textRows + blankRows
+        val ink = inkOf(dark)
+        var y0 = 0
+        var k = 0L
+        while (y0 < rows) {
+            val rnd = java.util.Random(seed + k++)
+            val block = IntArray(WIDTH * textRows) { paper }
+            // Dense glyph rows with a 2-3 px stroke/gap: the text half must clear the
+            // whole-frame texture gate on its own, since the other half is blank.
+            for (y in 0 until textRows) {
+                var x = 12 + rnd.nextInt(10)
+                val end = WIDTH - 12 - rnd.nextInt(10)
+                while (x < end) {
+                    val run = 1 + rnd.nextInt(3)
+                    for (xx in x until minOf(x + run, end)) block[y * WIDTH + xx] = ink
+                    x += run + 1 + rnd.nextInt(2)
+                }
+            }
+            val copy = minOf(textRows, rows - y0)
+            System.arraycopy(block, 0, page, y0 * WIDTH, WIDTH * copy)
+            y0 += pitch
+        }
+        return page
+    }
+
+    /** A page that is ~92% background with a few short text rows. */
+    private fun sparsePage(seed: Long, dark: Boolean, rows: Int = 9000): IntArray {
+        val paper = paperOf(dark)
+        val page = IntArray(WIDTH * rows) { paper }
+        val ink = inkOf(dark)
+        val rnd = java.util.Random(seed)
+        // One small text cluster every 1400 rows: content exists, but sparsely.
+        var y0 = 300
+        var k = 0L
+        while (y0 + 120 < rows) {
+            val block = IntArray(WIDTH * 120) { paper }
+            for (y in 0 until 120) {
+                var x = 60 + rnd.nextInt(30)
+                while (x < 260) {
+                    val run = 1 + rnd.nextInt(3)
+                    for (xx in x until minOf(x + run, 260)) block[y * WIDTH + xx] = ink
+                    x += run + 1 + rnd.nextInt(2)
+                }
+            }
+            System.arraycopy(block, 0, page, y0 * WIDTH, WIDTH * 120)
+            y0 += 1400
+            k++
+        }
+        return page
+    }
+
+    /** A page whose only content is one small cluster of ink, repeated sparsely. */
+    private fun speckPage(dark: Boolean, rows: Int = 9000): IntArray {
+        val paper = paperOf(dark)
+        val page = IntArray(WIDTH * rows) { paper }
+        // One 3x3 speck per screen-height of paper: content exists but carries no
+        // structure a matcher could use.
+        var y = 400
+        while (y + 3 < rows) {
+            for (yy in y until y + 3) for (xx in 200 until 203) page[yy * WIDTH + xx] = inkOf(dark)
+            y += SCREEN_ROWS
+        }
+        return page
+    }
+
+    /** Shifts a frame horizontally by [driftPx], clamping at the edge. */
+    private fun shiftHorizontally(f: Frame, driftPx: Int): Frame {
+        val out = ByteArray(f.width * f.height)
+        for (y in 0 until f.height) {
+            for (x in 0 until f.width) {
+                val sx = (x + driftPx).coerceIn(0, f.width - 1)
+                out[y * f.width + x] = f.data[y * f.width + sx]
+            }
+        }
+        return Frame(f.width, f.height, out)
     }
 
     /** Cuts one screen out of a page, clamping at the end. */

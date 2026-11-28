@@ -158,6 +158,55 @@ internal object MatchSignals {
         return Frame(ww, hh, out)
     }
 
+    /**
+     * Pearson correlation between the row means of two overlapping regions.
+     *
+     * Used to corroborate a 1D alignment against actual brightness: two unrelated
+     * pages of similar average brightness have a low MAE but no correlation, so this
+     * is what distinguishes a real overlap from a coincidental one.
+     */
+    fun rowMeanCorrelation(a: Frame, aTop: Int, b: Frame, rows: Int): Double {
+        if (rows < 8) return 0.0
+        val n = minOf(rows, a.height - aTop, b.height)
+        if (n < 8) return 0.0
+        var sa = 0.0
+        var sb = 0.0
+        val ra = DoubleArray(n)
+        val rb = DoubleArray(n)
+        for (i in 0 until n) {
+            var x = 0
+            var sumA = 0L
+            var sumB = 0L
+            var cnt = 0L
+            val offA = (aTop + i) * a.width
+            val offB = i * b.width
+            while (x < a.width) {
+                sumA += (a.data[offA + x].toInt() and 0xFF)
+                sumB += (b.data[offB + x].toInt() and 0xFF)
+                cnt++
+                x += 8
+            }
+            ra[i] = sumA.toDouble() / cnt
+            rb[i] = sumB.toDouble() / cnt
+            sa += ra[i]
+            sb += rb[i]
+        }
+        val ma = sa / n
+        val mb = sb / n
+        var num = 0.0
+        var da = 0.0
+        var db = 0.0
+        for (i in 0 until n) {
+            val x = ra[i] - ma
+            val y = rb[i] - mb
+            num += x * y
+            da += x * x
+            db += y * y
+        }
+        val den = Math.sqrt(da * db)
+        return if (den < 1e-9) 0.0 else num / den
+    }
+
     /** Mean |dLuma/dx|: refuses to match blank or near-blank screens. */
     fun edgeEnergy(f: Frame): Double {
         if (f.width < 4) return 0.0

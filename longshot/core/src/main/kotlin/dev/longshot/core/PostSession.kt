@@ -74,6 +74,16 @@ object PostSession {
         maxScreens: Int = MAX_SCREENS,
         contentContinues: Boolean = false,
         markerText: String = "TRUNCATED AT $MAX_SCREENS SCREENS",
+        /**
+         * Status-bar height in rows, from the window insets.
+         *
+         * The top bar cannot be found from pixels: the clock ticks between captures,
+         * so the "unchanged rows" test that finds the pinned bottom bar fails on it.
+         * The caller knows it exactly, so it is declared. Zero means unknown, and then
+         * the top is simply not cut -- which leaves the status bar visible in the
+         * output, so callers should pass it.
+         */
+        declaredTopInsetPx: Int = 0,
     ): SessionResult {
         require(shots.isNotEmpty()) { "no shots" }
         require(maxScreens in 1..MAX_SCREENS) {
@@ -88,7 +98,7 @@ object PostSession {
 
         // Chrome is measured on the session before anything is cropped, because
         // the reply box height is not any documented system inset.
-        val chrome = ChromeDetector.detect(frames, cfg)
+        val chrome = ChromeDetector.detect(frames, cfg, declaredTop = declaredTopInsetPx)
         val matcher = OverlapMatcher(cfg)
 
         val matches = ArrayList<Match>(maxScreens - 1)

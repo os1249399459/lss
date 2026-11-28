@@ -167,6 +167,9 @@ class EditorViewModel : ViewModel() {
                 val fs = kept.map { toFrame(it.bitmap) }
                 frames = fs
                 val ed = RangeEditor(fs)
+                // The finished image is the PAGE, so the chrome that matching had to
+                // exclude (status bar, header, reply bar) is re-attached afterwards.
+                ed.restoreChromeInOutput = true
                 ed.seed(topInset = topInsetPx)
                 val own = kept.mapIndexed { i, s -> s.copy(keep = ed.rangeOf(i)) }
                 Triple(fs, ed, own)

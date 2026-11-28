@@ -102,13 +102,18 @@ class SyntheticHarnessTest {
     // -------------------------------------------------------- variant coverage
 
     @Test
-    fun `all eight variants are present and buildable`() {
-        assertEquals(8, SyntheticTweets.Variant.values().size)
+    fun `all variants are present and buildable`() {
+        // The eight originally specified, plus (c2) for fallback coverage, (i) for the
+        // blank-overlap branch, (j) sparse, (k) contaminated-unrelated, (l) speck.
+        assertEquals(13, SyntheticTweets.Variant.values().size)
         for (v in SyntheticTweets.Variant.values()) {
             val f = SyntheticTweets.build(v, seed, step = 400)
-            assertEquals("${v.tag} screens", 3, f.screens.size)
+            // (i) is deliberately two screens: a third lands back on a text phase and
+            // stops testing a blank overlap.
+            val expectedScreens = if (v == SyntheticTweets.Variant.BLANK_OVERLAP) 2 else 3
+            assertEquals("${v.tag} screens", expectedScreens, f.screens.size)
             assertTrue("${v.tag} produced empty screens", f.screens.all { it.data.isNotEmpty() })
-            assertEquals("${v.tag} pairs", 2, f.pairs.size)
+            assertEquals("${v.tag} pairs", expectedScreens - 1, f.pairs.size)
         }
     }
 
@@ -161,10 +166,10 @@ class SyntheticHarnessTest {
      * so an unrelated window can still find a low-MAD shift; the `relative` gate scales
      * by profile spread but nothing checks that the overlap is real.
      *
-     * With a plausible hint (400, the true step) the same pair is correctly refused,
-     * which is why this never showed up on the device: capture always supplies a hint.
-     * P4 must fix the unhinted path; this test documents the current truth so the fix
-     * is visible as a change of expectation.
+     * This is LIVE on the shipping path, not latent: G-R deleted the accessibility
+     * capture service that used to supply the hint, and `PostSession.stitch` calls
+     * `match()` with no hint at all. A user who picks two unrelated screenshots can
+     * therefore get a fabricated long image today.
      */
     @Test
     fun `baseline - zero overlap is refused when a hint is supplied`() {
@@ -181,17 +186,22 @@ class SyntheticHarnessTest {
     }
 
     @Test
-    fun `KNOWN DEFECT - zero overlap without a hint is currently accepted by 1D`() {
-        // Pinned so P4 flips it. If this starts passing, the defect was fixed: delete
-        // this test and tighten the one above.
+    fun `REGRESSION - zero overlap is never accepted without a hint`() {
+        // LIVE DEFECT #1, fixed in P4 and kept as a permanent guard: the 1D fallback used
+        // to accept a shift on two genuinely unrelated screens because a text page's
+        // row-variance profile is itself periodic. Cross-validation now refuses it.
         val f = SyntheticTweets.build(SyntheticTweets.Variant.ZERO_OVERLAP, seed, step = 400)
-        val accepted = (1 until f.screens.size).count { i ->
-            OverlapMatcher().match(f.screens[i - 1], f.screens[i]).accepted
+        for (i in 1 until f.screens.size) {
+            val m = OverlapMatcher().match(f.screens[i - 1], f.screens[i])
+            assertTrue(
+                "unrelated screens must never be stitched (got shift=${m.shift} ${m.reason})",
+                !m.accepted,
+            )
+            assertTrue(
+                "and it must read as no_overlap, not unreliable: ${m.reason}",
+                m.reason.startsWith("no_overlap"),
+            )
         }
-        assertTrue(
-            "the unhinted 1D false-accept has been fixed - update the baseline",
-            accepted > 0,
-        )
     }
 
     @Test
@@ -271,6 +281,205 @@ class SyntheticHarnessTest {
         return s / rows
     }
 
+    /**
+     * Ruling 4.3: a hint is an optimisation, never a correctness dependency.
+     *
+     * The search window may narrow for speed, but the accept/reject decision and the
+     * reported shift must not change. If a hint could rescue a pair that hintless
+     * matching rejects, the shipping path (which has no hint) and the tested path
+     * would differ -- which is exactly how the zero-overlap false-accept escaped
+     * notice until now.
+     */
+    /**
+     * LIVE DEFECT #3 (Ruling 11.1): red regression test.
+     *
+     * The hint must not change a verdict, but on variant (g) it does: with hint=400 the
+     * coarse window shrinks to about [340,460], one 300-row period fits inside it, so
+     * at most one copy of the repeated peak is visible, `second` is null and the global
+     * ambiguity check cannot fire. The local tree then sees median 3.721 > epsilon and
+     * a ratio of 0.000, reads that as a prominent peak, and accepts.
+     *
+     * Written to fail honestly, as #1 and #2 were: the assertion states the contract,
+     * not the current behaviour.
+     */
+    @Test
+    fun `LIVE DEFECT 3 - variant g must be unreliable with or without a hint`() {
+        val f = SyntheticTweets.build(SyntheticTweets.Variant.AMBIGUOUS, seed, step = 400)
+        val truth = f.pairs[0].trueOffsetPx
+        for (hint in intArrayOf(0, truth, truth + 300, truth - 300)) {
+            val m = OverlapMatcher().match(f.screens[0], f.screens[1], hint = hint)
+            assertTrue(
+                "variant g with hint=$hint must be refused as unreliable, " +
+                    "got accepted=${m.accepted} shift=${m.shift} (${m.reason})",
+                !m.accepted,
+            )
+        }
+    }
+
+    @Test
+    fun `hint never changes the decision for any fixture`() {
+        val mismatches = ArrayList<String>()
+        for (v in SyntheticTweets.Variant.values()) {
+            val f = SyntheticTweets.build(v, seed, step = 400)
+            for (p in f.pairs) {
+                val a = f.screens[p.pairIndex - 1]
+                val b = f.screens[p.pairIndex]
+                val hintless = OverlapMatcher().match(a, b)
+                val hinted = OverlapMatcher().match(a, b, hint = p.trueOffsetPx)
+                if (hintless.accepted != hinted.accepted) {
+                    mismatches.add(
+                        "variant=${v.tag} pair=${p.pairIndex} " +
+                            "hintless=${hintless.accepted}(${hintless.reason}) " +
+                            "hinted=${hinted.accepted}(${hinted.reason})",
+                    )
+                } else if (hintless.accepted && hinted.accepted &&
+                    hintless.shift != hinted.shift
+                ) {
+                    mismatches.add(
+                        "variant=${v.tag} pair=${p.pairIndex} " +
+                            "shift differs: hintless=${hintless.shift} hinted=${hinted.shift}",
+                    )
+                }
+            }
+        }
+        assertTrue(
+            "a hint changed a decision, so the shipping path differs from the tested one:\n" +
+                mismatches.joinToString("\n"),
+            mismatches.isEmpty(),
+        )
+    }
+
+    /**
+     * Ruling 11.4: hint invariance as a SWEEP, not a spot-check.
+     *
+     * The spot-check version passed hint=0 and missed hint=400, because at 400 the
+     * coarse window happened to fit exactly one period of periodic content. The matrix
+     * below therefore includes the period-offset hints, the radius offsets, and a value
+     * outside the legal range -- the cells most likely to expose truncation.
+     */
+    @Test
+    fun `hint invariance sweep - verdict, shift and confidence are identical`() {
+        val mismatches = ArrayList<String>()
+        for (v in SyntheticTweets.Variant.values()) {
+            val f = SyntheticTweets.build(v, seed, step = 400)
+            val period = 300          // (g)'s card pitch; harmless for other variants
+            val radius = 40
+            for (p in f.pairs) {
+                val a = f.screens[p.pairIndex - 1]
+                val b = f.screens[p.pairIndex]
+                val base = OverlapMatcher().match(a, b)
+                val hints = intArrayOf(
+                    0,
+                    p.trueOffsetPx,
+                    p.trueOffsetPx + period,
+                    p.trueOffsetPx - period,
+                    p.trueOffsetPx + radius,
+                    p.trueOffsetPx - radius,
+                    400,
+                    5000,          // outside any legal range
+                )
+                for (h in hints) {
+                    val m = OverlapMatcher().match(a, b, hint = h)
+                    if (m.accepted != base.accepted) {
+                        mismatches.add(
+                            "${v.tag} pair=${p.pairIndex} hint=$h verdict " +
+                                "${base.accepted} -> ${m.accepted} (${m.reason})",
+                        )
+                    } else if (base.accepted && m.shift != base.shift) {
+                        mismatches.add(
+                            "${v.tag} pair=${p.pairIndex} hint=$h shift " +
+                                "${base.shift} -> ${m.shift}",
+                        )
+                    } else if (base.accepted && Math.abs(m.confidence - base.confidence) > 1e-9) {
+                        mismatches.add(
+                            "${v.tag} pair=${p.pairIndex} hint=$h confidence " +
+                                "${base.confidence} -> ${m.confidence}",
+                        )
+                    }
+                }
+            }
+        }
+        assertTrue(
+            "a hint changed a verdict, shift or confidence, so it is pruning evidence:\n" +
+                mismatches.joinToString("\n"),
+            mismatches.isEmpty(),
+        )
+    }
+
+    /**
+     * Ruling 10.3 / 9.4: branch totality as an explicit map.
+     *
+     * Every classification branch must be either fixture-reachable or
+     * proven-unreachable-with-seam. No third state. This test states which fixture
+     * exercises which branch, so a hollow branch (one no fixture can reach) fails here
+     * rather than being discovered by a reader months later.
+     */
+    @Test
+    fun `branch coverage map - every classification branch has an exercising fixture`() {
+        data class Hit(val variant: SyntheticTweets.Variant, val classify: (Match) -> Boolean, val describe: String)
+
+        val branches = listOf(
+            // accept via 2D or 1D on genuine content
+            Hit(SyntheticTweets.Variant.CLEAN_TEXT, classify = { it.accepted }, describe = "accept (clean text)"),
+            Hit(SyntheticTweets.Variant.JITTER, classify = { it.accepted }, describe = "accept (jittered)"),
+            // duplicate
+            Hit(
+                SyntheticTweets.Variant.NEAR_DUPLICATE,
+                classify = {
+                    it.reason == "frames_identical" || it.reason.startsWith("duplicate")
+                },
+                describe = "duplicate",
+            ),
+            // no_overlap: nothing pixel-identical and nothing prominent
+            Hit(
+                SyntheticTweets.Variant.ZERO_OVERLAP,
+                classify = { it.reason.startsWith("no_overlap") },
+                describe = "no_overlap",
+            ),
+            // unreliable via the GLOBAL epsilon check (wide plateau)
+            Hit(
+                SyntheticTweets.Variant.BLANK_OVERLAP,
+                classify = { !it.accepted && it.reason.contains("ambiguous") },
+                describe = "unreliable via global epsilon (wide blank plateau)",
+            ),
+            // unreliable via periodic ties on a hinted or unhinted path
+            Hit(
+                SyntheticTweets.Variant.AMBIGUOUS,
+                classify = { !it.accepted && it.reason.contains("ambiguous") },
+                describe = "unreliable via periodic ties",
+            ),
+            // insufficient overlap
+            Hit(
+                SyntheticTweets.Variant.INSUFFICIENT,
+                classify = { !it.accepted },
+                describe = "insufficient_overlap",
+            ),
+        )
+
+        for (b in branches) {
+            val f = SyntheticTweets.build(b.variant, seed, step = 400)
+            val results = (1 until f.screens.size).map { i ->
+                OverlapMatcher().match(f.screens[i - 1], f.screens[i])
+            }
+            assertTrue(
+                "branch '${b.describe}' has no fixture that reaches it",
+                results.any { b.classify(it) },
+            )
+        }
+
+        // Report the full map so the CI log carries it.
+        for (v in SyntheticTweets.Variant.values()) {
+            val f = SyntheticTweets.build(v, seed, step = 400)
+            for (p in f.pairs) {
+                val m = OverlapMatcher().match(f.screens[p.pairIndex - 1], f.screens[p.pairIndex])
+                println(
+                    "BRANCH variant=${v.tag} pair=${p.pairIndex} " +
+                        "accepted=${m.accepted} shift=${m.shift} reason=${m.reason}",
+                )
+            }
+        }
+    }
+
     @Test
     fun `baseline report - every variant is measured, none crashes`() {
         // Not an assertion about correctness: it pins that the harness can run all
@@ -293,7 +502,10 @@ class SyntheticHarnessTest {
                 )
             }
         }
-        assertEquals(8 * 2, lines.size)
+        val expected = SyntheticTweets.Variant.values().sumOf {
+            SyntheticTweets.build(it, seed, step = 400).pairs.size
+        }
+        assertEquals(expected, lines.size)
         lines.forEach { println("BASELINE $it") }
     }
 }

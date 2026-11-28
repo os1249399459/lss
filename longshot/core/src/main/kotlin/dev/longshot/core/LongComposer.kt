@@ -59,7 +59,11 @@ class LongComposer(
         val notes = ArrayList<String>()
         val rowsPerFrame = ArrayList<Int>()
 
-        val first = used[0].crop(chrome.top, chrome.bottom)
+        // The first frame keeps its TOP: chrome is skipped only for MATCHING (a pinned
+        // bar does not move between screens, so it corrupts the MAE landscape), but the
+        // finished image must show the real top of the page. Its bottom is still cut:
+        // that region is the reply bar, and the next frame supplies everything below it.
+        val first = used[0].crop(0, chrome.bottom)
         val firstRows = minOf(first.height, maxHeight)
         ensure(firstRows)
         System.arraycopy(first.data, 0, target!!, 0, firstRows * width)
@@ -71,7 +75,17 @@ class LongComposer(
             // The last frame in a truncated result has no pair: it is the 5th
             // screen and its content is complete up to itself, so it is kept
             // whole rather than guessed at.
-            val usable = used[i].crop(chrome.top, chrome.bottom)
+            val isLastFrame = i == used.size - 1
+            // The last frame of an UNTRUNCATED result keeps its bottom: that is the end
+            // of the post in the real page, so the reply bar belongs in the output. On a
+            // truncated result the cap ended the run mid-content, so the bar is not the
+            // end of anything and is still cut.
+            val keepBottomIfLast = isLastFrame && !truncated
+            val usable = if (keepBottomIfLast) {
+                used[i].crop(chrome.top, 0)
+            } else {
+                used[i].crop(chrome.top, chrome.bottom)
+            }
 
             if (m == null || !m.accepted) {
                 val rows = minOf(usable.height, maxHeight - nextFree)
