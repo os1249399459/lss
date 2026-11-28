@@ -117,6 +117,28 @@ class FallbackMatcherTest {
     }
 
     @Test
+    fun `a 2D failure keeps its own reason instead of collapsing to a generic one`() {
+        // The refactor once returned a single "no strategy produced a shift" for every
+        // 2D rejection, which hides WHICH threshold was hit. Each failure mode must
+        // stay individually named, because they have different fixes.
+        val a = load("pair_a.gray.gz")
+        val b = load("pair_b.gray.gz")
+        val weak = OverlapMatcher().match(a, b, hint = 120)   // hint far from the truth
+        assertFalse(weak.accepted)
+        assertTrue(
+            "expected a named 2D rejection, got ${weak.reason}",
+            weak.reason.startsWith("weak_match") ||
+                weak.reason.startsWith("ambiguous") ||
+                weak.reason.startsWith("shift_exceeds_overlap_budget") ||
+                weak.reason.startsWith("complex_seam_unmatchable"),
+        )
+        assertTrue(
+            "must not be the generic catch-all: ${weak.reason}",
+            !weak.reason.contains("no strategy produced a shift"),
+        )
+    }
+
+    @Test
     fun `both strategies failing reports a complex-seam reason the UI can recognise`() {
         // Unrelated frames: no shared content at all, so neither strategy can win.
         val a = load("pair_a.gray.gz")
