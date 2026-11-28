@@ -110,8 +110,17 @@ object ChromeDetector {
         // larger measurement, which is exactly the over-crop this is guarding
         // against. On the real four-pair capture [242,240,242,242] the lower
         // median is still 242, so the correct case is unaffected.
+        // A ZERO here means "this pair could not see the bar", not "the bar is zero
+        // rows". Folding the two together and taking a lower median made a session-wide
+        // zero out of [169, 0]: measured on a real X capture, pair 1 saw the 169-row
+        // navigation bar and pair 2 did not, so the bar was never cut and the 27-luma
+        // difference it contributes pushed the seam into a false rejection.
+        //
+        // Detection is per-pair and the bar is constant for the session, so the
+        // session value is the consensus of the pairs that SAW something.
+        val seen = bottoms.filter { it > 0 }
         fun consensus(xs: List<Int>): Int = xs.sorted()[(xs.size - 1) / 2]
-        val bottomRun = consensus(bottoms)
+        val bottomRun = if (seen.isEmpty()) 0 else consensus(seen)
         val top = declaredTop.coerceAtLeast(0)
         val bottom = if (bottomRun >= MIN_BAR_ROWS) bottomRun else 0
         return Chrome(
