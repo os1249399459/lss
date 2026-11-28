@@ -43,9 +43,17 @@ place the two vocabularies meet.
 **Do not "fix" this mismatch by renaming.** The deviation is the contract; see
 `ContractKeysTest` for the totality and no-leak assertions that enforce it.
 
-`RangesLeaveNoOverlap` is in `INTERNAL_ONLY`, not `ALL`: with the manual crop UI
-removed in v1.0.0 it is unreachable in the shipping path, and promoting it would
-add a tenth key that nothing can produce.
+### Internal-only statuses and their reachability
+
+| internal status | why it has no canonical key | when to re-promote |
+|---|---|---|
+| `RangesLeaveNoOverlap` | Only `TolerantStitcher` can produce it, and only when an explicit crop range removed the region the neighbouring screen needed. G-R removed `CropLineEditor`, and the shipping entry point (`PostSession.stitch`) composes via `LongComposer`, which never classifies pairs — so nothing on the release path can emit it. | Only if a manual crop surface returns by explicit ruling. Re-promote in the same change that re-adds the UI, not before. |
+
+This is recorded because "unreachable" is a property that drifts with the code:
+without a written reason, a future agent either deletes the status as dead code
+(losing the internal invariant it guards) or silently re-exposes it as a tenth
+canonical key. `ContractKeysTest` pins both the nine-key count and the
+unreachability, so a revert of G-R fails CI here first.
 
 ## Interaction surface
 

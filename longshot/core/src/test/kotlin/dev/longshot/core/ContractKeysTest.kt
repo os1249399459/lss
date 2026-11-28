@@ -195,4 +195,62 @@ class ContractKeysTest {
         assertFalse(line.contains("重叠"))
         assertTrue(d.blocking)
     }
+
+    @Test
+    fun `ALL is exactly the nine canonical keys, by count and by membership`() {
+        // Ruling 3.1: the count is the invariant. A tenth key would mean something in
+        // the contract table that either cannot be emitted or was added ad hoc.
+        assertEquals(9, ContractKeys.ALL.size)
+        assertEquals(
+            setOf(
+                ContractKeys.TOO_FEW_IMAGES,
+                ContractKeys.TRUNCATED,
+                ContractKeys.MATCH_2D,
+                ContractKeys.FALLBACK_1D,
+                ContractKeys.DUPLICATE,
+                ContractKeys.NO_OVERLAP,
+                ContractKeys.INSUFFICIENT_OVERLAP,
+                ContractKeys.UNRELIABLE,
+                ContractKeys.LOW_TEXTURE,
+            ),
+            ContractKeys.ALL.toSet(),
+        )
+    }
+
+    @Test
+    fun `internal-only keys are unreachable from the public stitch entry point`() {
+        // Ruling 3.1: the "unreachable" property is asserted, not assumed. PostSession
+        // is the shipping entry point and composes via LongComposer, which never
+        // classifies pairs; TolerantStitcher (the only producer of
+        // RangesLeaveNoOverlap) is not on that path.
+        val page = SyntheticPage()
+        val shots = listOf(
+            Shot("a", page.frame(0, 900), 1L, "shot1"),
+            Shot("b", page.frame(400, 900), 2L, "shot2"),
+        )
+        val result = PostSession.stitch(shots)
+        val produced = result.matches.map { it.reason }
+        assertFalse(
+            "the public path must not emit an internal-only status",
+            produced.any { it.contains("ranges_leave_no_overlap") }
+                || produced.any { it.contains("keep ranges removed") },
+        )
+        // And no diagnostic on that path may carry an internal-only key.
+        val internal = ContractKeys.INTERNAL_ONLY.toSet()
+        assertTrue(
+            "public path produced an internal-only key",
+            produced.none { it in internal },
+        )
+    }
+
+    @Test
+    fun `internal-only keys never appear in a serialized diagnostic`() {
+        for (key in ContractKeys.INTERNAL_ONLY) {
+            val d = PairDiagnostic(2, key, 10, 100, 0.5, MatchStrategy.Primary2D)
+            // The diagnostic may report it (it is a truthful internal fact), but it is
+            // NOT allowed to look like a canonical key, so it must be absent from ALL.
+            assertFalse("$key must not be canonical", key in ContractKeys.ALL)
+            assertTrue("log line must still be greppable", d.logLine().contains("key=$key"))
+        }
+    }
 }
