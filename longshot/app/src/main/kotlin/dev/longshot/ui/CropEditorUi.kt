@@ -22,8 +22,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import dev.longshot.R
-import dev.longshot.core.PairStatus
-import androidx.compose.foundation.Image as ComposeImage
 
 /**
  * Drag a horizontal line over a screen to set how much of the top or bottom to
@@ -107,24 +105,11 @@ fun FlagsBanner(flags: List<String>, onConfirm: (() -> Unit)?) {
     }
 }
 
-/** Convenience for the status line. */
-fun PairStatus.shortLabel(): String = when (this) {
-    PairStatus.Ok -> "ok"
-    PairStatus.OverlapTooSmall -> "overlap too small"
-    PairStatus.SuspectedMissingScreen -> "missing screen"
-    PairStatus.Unreliable -> "unreliable"
-    PairStatus.DuplicateFrame -> "duplicate"
-    PairStatus.LowTexture -> "low texture"
-    PairStatus.RangesLeaveNoOverlap -> "crop broke seam"
-}
-
 /**
- * Where the image actually lands inside its preview box, and how many screen rows
- * one preview pixel covers.
+ * Localized name for a result flag.
  *
- * A single object for drawing and for dragging: when these two computed the mapping
- * separately they disagreed, and the crop lines were drawn outside the visible
- * image while a drag moved the crop by the wrong number of rows.
+ * The flag KEYS stay untranslated: they go into logcat and the export metadata and
+ * are a contract. Only the display text is localized.
  */
 @Composable
 private fun flagLabel(key: String): String = when (key) {
