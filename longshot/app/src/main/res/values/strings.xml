@@ -5,7 +5,7 @@
 
     <!-- Editor screen -->
     <string name="editor_title">Edit long image</string>
-    <string name="session_summary">%1$d/%2$d screens · tap Crop to trim a screen\'s top or bottom</string>
+    <string name="session_summary">%1$d/%2$d screens selected</string>
     <string name="pick_screenshots">Pick screenshots</string>
     <string name="preview_desc_result">Stitched result preview</string>
     <string name="no_preview">No preview yet</string>
