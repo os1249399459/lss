@@ -3,7 +3,6 @@ package dev.longshot.ui
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,7 +12,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -44,7 +42,6 @@ import dev.longshot.core.PostSession
 fun EditorScreen(
     viewModel: EditorViewModel,
     onPick: () -> Unit,
-    onCapture: () -> Unit,
     onExport: (Bitmap) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -145,102 +142,35 @@ fun EditorScreen(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onPick, enabled = !state.atCap && !state.busy) {
-                    Text(stringResource(R.string.pick_screenshots))
-                }
-                OutlinedButton(onClick = onCapture, enabled = !state.atCap && !state.busy) {
-                    Text(stringResource(R.string.capture_screen))
-                }
+            // Ingestion is the system photo picker only. The accessibility-based
+            // auto-capture surface was removed for v1.0.0, so there is exactly one
+            // way images enter the pipeline.
+            Button(
+                onClick = onPick,
+                enabled = !state.atCap && !state.busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.pick_screenshots))
             }
 
-            // Crop editor for the selected screen, or the seam preview.
-            val active = state.activeScreen
-            if (active >= 0) {
-                val s = state.screens.getOrNull(active)
-                if (s != null) {
-                    // Which edges this screen may edit. The first screen's job is the
-                    // top chrome (status bar, header); the last one's is the reply
-                    // box. Offering both everywhere is what made "nearest line"
-                    // ambiguous when both lines sat on the image edges.
-                    val isFirst = active == 0
-                    val isLast = active == state.screens.lastIndex
-                    val allowed: Set<CropEdge> = when {
-                        isFirst && isLast -> setOf(CropEdge.Top, CropEdge.Bottom)
-                        isFirst -> setOf(CropEdge.Top)
-                        isLast -> setOf(CropEdge.Bottom)
-                        else -> setOf(CropEdge.Top, CropEdge.Bottom)
-                    }
-                    val edge = state.activeEdge.takeIf { allowed.contains(it) }
-                        ?: allowed.first()
-                    android.util.Log.i(
-                        "EditorUi",
-                        "active=$active allowed=$allowed edge=$edge",
-                    )
-                    CropLineEditor(
-                        bitmap = s.bitmap,
-                        top = s.keep.top,
-                        bottom = s.keep.bottom,
-                        onTopChange = { viewModel.setTop(active, it) },
-                        onBottomChange = { viewModel.setBottom(active, it) },
-                        activeEdge = edge,
-                        onActiveEdgeChange = { viewModel.setActiveEdge(it) },
-                        allowedEdges = allowed,
-                    )
-                    // Two rows of two: four buttons in one row overflowed the width
-                    // and the last one wrapped to a single character per line.
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = { viewModel.nudgeTop(active, -10) },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(stringResource(R.string.nudge_top_minus), maxLines = 1)
-                        }
-                        OutlinedButton(
-                            onClick = { viewModel.nudgeTop(active, 10) },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(stringResource(R.string.nudge_top_plus), maxLines = 1)
-                        }
-                    }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = { viewModel.nudgeBottom(active, -10) },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(stringResource(R.string.nudge_bottom_minus), maxLines = 1)
-                        }
-                        OutlinedButton(
-                            onClick = { viewModel.nudgeBottom(active, 10) },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(stringResource(R.string.nudge_bottom_plus), maxLines = 1)
-                        }
-                    }
-                    TextButton(onClick = { viewModel.selectScreen(-1) }) {
-                        Text(stringResource(R.string.action_back_to_preview))
-                    }
-                }
+            // Preview only. The crop editor and the seam overlay were removed for
+            // v1.0.0: cropping is heuristic (ChromeDetector), and a misalignment is
+            // reported through the single dialog rather than drawn on the image.
+            val previewBmp = preview
+            if (previewBmp != null) {
+                Image(
+                    bitmap = previewBmp.asImageBitmap(),
+                    contentDescription = stringResource(R.string.preview_desc_result),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(420.dp),
+                    contentScale = ContentScale.Fit,
+                )
             } else {
-                val previewBmp = preview
-                if (previewBmp != null) {
-                    SeamPreview(
-                        bitmap = previewBmp,
-                        seams = state.seams,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    Text(
-                        stringResource(R.string.no_preview),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
+                Text(
+                    stringResource(R.string.no_preview),
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
 
             state.result?.let { r ->
@@ -283,7 +213,6 @@ fun EditorScreen(
                     // screen changes two pairs at once and the state rules for that
                     // are not settled; the capability stays in the view model.
                     onRemove = null,
-                    onSelect = { viewModel.selectScreen(i) },
                 )
             }
 

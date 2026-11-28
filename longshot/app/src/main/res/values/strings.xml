@@ -2,13 +2,11 @@
 <resources>
     <!-- Brand. Same in both languages except zh-rCN, where it is the feature name. -->
     <string name="app_name">LongShot</string>
-    <string name="tile_label">LongShot</string>
 
     <!-- Editor screen -->
     <string name="editor_title">Edit long image</string>
     <string name="session_summary">%1$d/%2$d screens · tap Crop to trim a screen\'s top or bottom</string>
     <string name="pick_screenshots">Pick screenshots</string>
-    <string name="capture_screen">Capture screen</string>
     <string name="no_preview">No preview yet</string>
     <string name="label_screens">Screens</string>
     <string name="result_size">%1$d×%2$d · %3$d screens</string>
@@ -18,17 +16,7 @@
     <string name="truncation_notice">Truncated at %1$d screens. %2$d picked screenshot(s) were not used.</string>
 
     <!-- Crop editing -->
-    <string name="crop_edge_top">Edit TOP line</string>
-    <string name="crop_edge_bottom">Edit BOTTOM line</string>
-    <string name="crop_edge_selected">%1$s (selected)</string>
-    <string name="crop_keep_hint">keep %1$d of %2$d rows (top %3$d, bottom %4$d)</string>
-    <string name="nudge_top_minus">top −10</string>
-    <string name="nudge_top_plus">top +10</string>
-    <string name="nudge_bottom_minus">bot −10</string>
-    <string name="nudge_bottom_plus">bot +10</string>
-    <string name="action_back_to_preview">← back to preview</string>
     <string name="crop_breaks_overlap">Crop breaks overlap with next screen</string>
-    <string name="preview_desc_seam">Stitched preview with seams</string>
 
     <!-- Screen rows -->
     <string name="rows_kept">%1$d rows kept</string>
@@ -36,22 +24,13 @@
     <string name="screen_last">· last (bottom crop)</string>
     <string name="screen_edited">· edited</string>
     <string name="screen_removed">%1$s (removed)</string>
-    <string name="action_crop">Crop</string>
     <string name="msg_keep_one_screen">At least one screen must stay</string>
 
     <!-- Seam legend -->
-    <string name="seam_label_ok">seam %1$d: O=%2$d</string>
-    <string name="seam_label_too_small">seam %1$d: O=%2$d &lt; %3$d</string>
-    <string name="seam_label_missing">seam %1$d: screen may be missing</string>
-    <string name="seam_label_duplicate">seam %1$d: duplicate screen</string>
-    <string name="seam_label_unreliable">seam %1$d: unreliable</string>
-    <string name="seam_label_low_texture">seam %1$d: low texture</string>
-    <string name="seam_label_crop_removed">seam %1$d: crop removed the overlap</string>
 
     <!-- Blocking seam dialog -->
     <string name="seam_error_title">Seam error</string>
     <string name="seam_error_message">Seam error between screen %1$d and screen %2$d.\n%3$s\nPlease re-capture or adjust the crop.</string>
-    <string name="action_change_screens">Change screens</string>
     <string name="seam_reason_overlap_too_small">Overlap too small.</string>
     <string name="seam_reason_missing_screen">No overlap found. You may have missed a screen.</string>
     <!-- P8.5.1: both 2D and the 1D fallback failed. The wording is pinned by the
@@ -87,40 +66,6 @@
     <string name="export_failed">Export failed</string>
 
     <!-- Legacy capture screen (kept working, also translated) -->
-    <string name="action_enable">Open accessibility settings</string>
-    <string name="action_single">Capture one frame</string>
-    <string name="action_scrolling">Capture scrolling (stitched)</string>
 
-    <string name="status_on">Ready to capture</string>
-    <string name="status_off">LongShot is off</string>
-    <string name="status_hint">Enable it in accessibility settings, then capture from any app with the button below or the Quick Settings tile.</string>
-    <string name="delay_prompt">Tap, switch to the target app within 5 s</string>
-    <string name="more_options">More options</string>
-    <string name="less_options">Fewer options</string>
-    <string name="result_info">Captured: %1$d × %2$d</string>
-    <string name="capturing">Capturing…</string>
-    <string name="capture_failed">Capture failed</string>
-    <string name="capture_cancelled">Capture cancelled</string>
-    <string name="action_delayed">Capture other app in 5s</string>
-    <string name="delayed_hint">Switch to the target app now — capturing in %1$d s</string>
-    <string name="saved_as">Saved to Pictures/LongShot (%1$s)</string>
-    <string name="action_save">Save to gallery</string>
-    <string name="no_result">Nothing to save yet</string>
-    <string name="saved">Saved to Pictures/LongShot</string>
-    <string name="save_failed">Save failed</string>
-    <string name="preview_desc">Captured image</string>
-
-    <string name="accessibility_service_summary">Takes screenshots and scrolls on your command</string>
-    <string name="accessibility_service_description">Captures the screen and, for scrolling captures, scrolls it between frames. The service receives no accessibility events and cannot read screen content.</string>
     <!-- Capture progress notifications -->
-    <string name="notif_channel_name">LongShot capture</string>
-    <string name="notif_channel_desc">Progress of the running long screenshot</string>
-    <string name="notif_capturing_title">Capturing long screenshot</string>
-    <string name="notif_capturing_text">Frame %1$d / %2$d · keep the current app open</string>
-    <string name="notif_cancel">Cancel</string>
-    <string name="notif_saved_title">Long screenshot saved</string>
-    <string name="notif_failed_title">Long screenshot failed</string>
-    <string name="captured_what">%1$s: %2$d×%3$d</string>
-    <string name="captured_single">single frame</string>
-    <string name="captured_stitched">stitched</string>
 </resources>

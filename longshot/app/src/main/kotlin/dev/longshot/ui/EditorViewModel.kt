@@ -9,7 +9,6 @@ import dev.longshot.core.CaptureOrder
 import dev.longshot.core.CaptureSession
 import dev.longshot.core.EditResult
 import dev.longshot.core.Frame
-import dev.longshot.core.KeepRange
 import dev.longshot.core.PostSession
 import dev.longshot.core.RangeEditor
 import dev.longshot.core.StitchFlags
@@ -28,8 +27,6 @@ import kotlinx.coroutines.withContext
 /** What the editor screen is showing right now. */
 data class EditorState(
     val screens: List<EditableScreen> = emptyList(),
-    /** Which screen the crop editor is showing, or -1 for the preview. */
-    val activeScreen: Int = -1,
     val result: EditResult? = null,
     val policy: PolicyDecision? = null,
     val policyOverridden: Boolean = false,
@@ -39,8 +36,6 @@ data class EditorState(
     /** Shown when a crop change broke a seam, per the acceptance rule. */
     /** String resource id for the snackbar, or 0 for none. */
     @androidx.annotation.StringRes val cropWarning: Int = 0,
-    /** Which boundary the next drag edits. */
-    val activeEdge: CropEdge = CropEdge.Top,
     /**
      * Blocking seam failure. P8.2 replaces red seam lines with a dialog: the same
      * information, delivered where it cannot be scrolled past.
@@ -74,26 +69,6 @@ data class EditorState(
         else PostSession.MAX_SCREENS to droppedByCap
     val atCap: Boolean get() = screens.size >= PostSession.MAX_SCREENS
     val canRemove: Boolean get() = screens.count { !it.removedForUi } > 1
-
-    val seams: List<SeamUi>
-        get() {
-            val r = result ?: return emptyList()
-            val minOverlap = r.result.pairs.firstOrNull()?.let { p ->
-                dev.longshot.core.CoreConfig().overlapMin(
-                    screens.firstOrNull()?.usedRows ?: 1
-                )
-            } ?: 0
-            return r.result.seams().map { s ->
-                SeamUi(
-                    index = s.pair.index,
-                    atRow = s.atRow,
-                    status = s.pair.status,
-                    overlap = s.pair.overlap,
-                    overlapMin = minOverlap,
-                    detail = s.pair.detail,
-                )
-            }
-        }
 
     val flags: StitchFlags get() = result?.flags ?: StitchFlags()
 
@@ -208,55 +183,6 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    fun selectScreen(index: Int) {
-        // Reset to the edge this screen actually owns: the first screen edits its
-        // top, the last edits its bottom.
-        val last = _state.value.screens.lastIndex
-        val edge = when {
-            index == 0 -> CropEdge.Top
-            index == last -> CropEdge.Bottom
-            else -> _state.value.activeEdge
-        }
-        _state.value = _state.value.copy(activeScreen = index, activeEdge = edge)
-    }
-
-    fun setActiveEdge(edge: CropEdge) {
-        _state.value = _state.value.copy(activeEdge = edge)
-    }
-
-    fun setTop(index: Int, rows: Int) {
-        val ed = editor ?: return
-        val screen = _state.value.screens.getOrNull(index) ?: return
-        val clamped = rows.coerceIn(0, screen.height - screen.keep.bottom - 1)
-        if (!ed.setRange(index, screen.keep.copy(top = clamped))) return
-        updateRange(index, screen.keep.copy(top = clamped))
-    }
-
-    fun setBottom(index: Int, rows: Int) {
-        val ed = editor ?: return
-        val screen = _state.value.screens.getOrNull(index) ?: return
-        val clamped = rows.coerceIn(0, screen.height - screen.keep.top - 1)
-        if (!ed.setRange(index, screen.keep.copy(bottom = clamped))) return
-        updateRange(index, screen.keep.copy(bottom = clamped))
-    }
-
-    fun nudgeTop(index: Int, delta: Int) {
-        val screen = _state.value.screens.getOrNull(index) ?: return
-        setTop(index, screen.keep.top + delta)
-    }
-
-    fun nudgeBottom(index: Int, delta: Int) {
-        val screen = _state.value.screens.getOrNull(index) ?: return
-        setBottom(index, screen.keep.bottom + delta)
-    }
-
-    private fun updateRange(index: Int, keep: KeepRange) {
-        val screens = _state.value.screens.toMutableList()
-        screens[index] = screens[index].withRange(keep)
-        _state.value = _state.value.copy(screens = screens)
-        viewModelScope.launch { recompute() }
-    }
-
     fun move(from: Int, to: Int): Boolean {
         val cur = _state.value.screens
         if (from !in cur.indices || to !in cur.indices) return false
@@ -266,7 +192,7 @@ class EditorViewModel : ViewModel() {
         list.add(to, list.removeAt(from))
         val keeps = list.map { it.keep }
         val rebuilt = list.mapIndexed { i, s -> s.copy(keep = keeps[i]) }
-        _state.value = _state.value.copy(screens = rebuilt, activeScreen = -1)
+        _state.value = _state.value.copy(screens = rebuilt)
         reloadFrames(rebuilt)
         return true
     }
@@ -281,7 +207,7 @@ class EditorViewModel : ViewModel() {
         }
         val screens = _state.value.screens.toMutableList()
         screens[index] = screens[index].let { it.copy(id = it.id + "#removed") }
-        _state.value = _state.value.copy(screens = screens, activeScreen = -1)
+        _state.value = _state.value.copy(screens = screens)
         viewModelScope.launch { recompute() }
         return true
     }
@@ -293,7 +219,7 @@ class EditorViewModel : ViewModel() {
         screens[index] = screens[index].let {
             it.copy(id = it.id.removeSuffix("#removed"))
         }
-        _state.value = _state.value.copy(screens = screens, activeScreen = -1)
+        _state.value = _state.value.copy(screens = screens)
         viewModelScope.launch { recompute() }
     }
 

@@ -2,13 +2,11 @@
 <resources>
     <!-- 中文系统下用功能名，比音译更清楚 -->
     <string name="app_name">长截图</string>
-    <string name="tile_label">长截图</string>
 
     <!-- 编辑界面 -->
     <string name="editor_title">编辑长图</string>
     <string name="session_summary">%1$d/%2$d 屏 · 点「裁剪」可调整某一屏的顶部或底部</string>
     <string name="pick_screenshots">选择截图</string>
-    <string name="capture_screen">截取当前屏</string>
     <string name="no_preview">暂无预览</string>
     <string name="label_screens">截图列表</string>
     <string name="result_size">%1$d×%2$d · %3$d 屏</string>
@@ -18,17 +16,7 @@
     <string name="truncation_notice">已截断至%1$d屏。有%2$d张选中的截图未被使用。</string>
 
     <!-- 裁剪 -->
-    <string name="crop_edge_top">调整顶线</string>
-    <string name="crop_edge_bottom">调整底线</string>
-    <string name="crop_edge_selected">%1$s（当前）</string>
-    <string name="crop_keep_hint">保留 %1$d / %2$d 行（顶 %3$d，底 %4$d）</string>
-    <string name="nudge_top_minus">顶 −10</string>
-    <string name="nudge_top_plus">顶 +10</string>
-    <string name="nudge_bottom_minus">底 −10</string>
-    <string name="nudge_bottom_plus">底 +10</string>
-    <string name="action_back_to_preview">← 返回预览</string>
     <string name="crop_breaks_overlap">裁剪后与下一屏没有重叠</string>
-    <string name="preview_desc_seam">带拼接标记的预览</string>
 
     <!-- 截图行 -->
     <string name="rows_kept">保留 %1$d 行</string>
@@ -36,22 +24,13 @@
     <string name="screen_last">· 末屏（裁底部）</string>
     <string name="screen_edited">· 已调整</string>
     <string name="screen_removed">%1$s（已移除）</string>
-    <string name="action_crop">裁剪</string>
     <string name="msg_keep_one_screen">至少保留一张截图</string>
 
     <!-- 拼接标记 -->
-    <string name="seam_label_ok">接缝 %1$d：重叠 %2$d</string>
-    <string name="seam_label_too_small">接缝 %1$d：重叠 %2$d &lt; %3$d</string>
-    <string name="seam_label_missing">接缝 %1$d：可能漏截了一屏</string>
-    <string name="seam_label_duplicate">接缝 %1$d：重复的截图</string>
-    <string name="seam_label_unreliable">接缝 %1$d：匹配不可靠</string>
-    <string name="seam_label_low_texture">接缝 %1$d：纹理过少</string>
-    <string name="seam_label_crop_removed">接缝 %1$d：裁剪后无重叠</string>
 
     <!-- 阻断对话框 -->
     <string name="seam_error_title">拼接错误</string>
     <string name="seam_error_message">第 %1$d 屏与第 %2$d 屏之间拼接失败。\n%3$s\n请重新截图或调整裁剪范围。</string>
-    <string name="action_change_screens">更换截图</string>
     <string name="seam_reason_overlap_too_small">重叠区域过小。</string>
     <string name="seam_reason_missing_screen">未找到重叠区域，您可能漏截了一屏。</string>
     <string name="seam_reason_complex">无法找到重叠区域。这通常发生在截取包含嵌套图片或复杂引用的回复时。请确保连续截图之间有足够的相同内容并重新截取。</string>
@@ -83,40 +62,6 @@
     <string name="export_failed">导出失败</string>
 
     <!-- 旧版截屏界面 -->
-    <string name="action_enable">打开无障碍设置</string>
-    <string name="action_single">截取一屏</string>
-    <string name="action_scrolling">滚动截屏（自动拼接）</string>
 
-    <string name="status_on">可以开始截屏</string>
-    <string name="status_off">长截图未开启</string>
-    <string name="status_hint">请在无障碍设置中启用本应用，然后用下方按钮或快捷设置磁贴截屏。</string>
-    <string name="delay_prompt">点按后请在 5 秒内切换到目标应用</string>
-    <string name="more_options">更多选项</string>
-    <string name="less_options">收起选项</string>
-    <string name="result_info">已截取：%1$d × %2$d</string>
-    <string name="capturing">正在截取…</string>
-    <string name="capture_failed">截取失败</string>
-    <string name="capture_cancelled">已取消截取</string>
-    <string name="action_delayed">5 秒后截取其他应用</string>
-    <string name="delayed_hint">请立即切换到目标应用 — %1$d 秒后截屏</string>
-    <string name="saved_as">已保存到 Pictures/LongShot（%1$s）</string>
-    <string name="action_save">保存到相册</string>
-    <string name="no_result">暂无可保存的内容</string>
-    <string name="saved">已保存到 Pictures/LongShot</string>
-    <string name="save_failed">保存失败</string>
-    <string name="preview_desc">截取结果</string>
-
-    <string name="accessibility_service_summary">按您的指令截屏并滚动</string>
-    <string name="accessibility_service_description">截取屏幕，并在滚动截屏时于每次截取之间滚动一屏。本服务不接收无障碍事件，也无法读取屏幕内容。</string>
     <!-- 截屏进度通知 -->
-    <string name="notif_channel_name">长截图截取</string>
-    <string name="notif_channel_desc">正在进行的滚动截屏进度</string>
-    <string name="notif_capturing_title">正在截取长图</string>
-    <string name="notif_capturing_text">第 %1$d / %2$d 屏 · 请保持当前应用在前台</string>
-    <string name="notif_cancel">取消</string>
-    <string name="notif_saved_title">长截图已保存</string>
-    <string name="notif_failed_title">长截图失败</string>
-    <string name="captured_what">%1$s：%2$d×%3$d</string>
-    <string name="captured_single">单屏</string>
-    <string name="captured_stitched">已拼接</string>
 </resources>

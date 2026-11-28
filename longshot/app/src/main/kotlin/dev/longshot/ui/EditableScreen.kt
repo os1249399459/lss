@@ -2,7 +2,6 @@ package dev.longshot.ui
 
 import android.graphics.Bitmap
 import dev.longshot.core.KeepRange
-import dev.longshot.core.PairStatus
 
 /**
  * One screenshot in the editor: the bitmap plus the user's keep range.
@@ -30,22 +29,4 @@ data class EditableScreen(
 
     /** Records a user edit. The range is no longer eligible for auto-detection. */
     fun withRange(range: KeepRange): EditableScreen = copy(keep = range, userEdited = true)
-}
-
-/** What the UI shows for one seam between two screens. */
-data class SeamUi(
-    val index: Int,
-    /** Row in the composited preview. */
-    val atRow: Int,
-    val status: PairStatus,
-    /** Overlap in rows, measured. */
-    val overlap: Int,
-    val overlapMin: Int,
-    val detail: String,
-) {
-    /**
-     * A seam is drawn in red when the pair could not be trusted. This is the only
-     * signal a user needs to know which screen to re-capture or re-range.
-     */
-    val isProblem: Boolean get() = status != PairStatus.Ok
 }

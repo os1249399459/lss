@@ -10,16 +10,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
-import dev.longshot.ScrollCaptureService
 import dev.longshot.R
 import dev.longshot.core.DecodeBudget
 import dev.longshot.core.KeepRange
-import dev.longshot.core.PostSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.resume
 
 /**
  * The single screen: pick or capture up to five screenshots of one post, stitch,
@@ -76,7 +72,6 @@ class StitchActivity : ComponentActivity() {
             EditorScreen(
                 viewModel = viewModel,
                 onPick = { pickLauncher.launch(EditorViewModel.pickIntent()) },
-                onCapture = { captureAndStitch() },
                 onExport = { bmp -> export(bmp) },
             )
         }
@@ -90,35 +85,6 @@ class StitchActivity : ComponentActivity() {
      * full 5-screen result is not marked truncated on a guess. The marker only
      * appears when the cap demonstrably stopped the run.
      */
-    private fun captureAndStitch() {
-        val svc = ScrollCaptureService.instance
-        if (svc == null) {
-            Log.w(EditorViewModel.TAG, "capture_unavailable service_off")
-            return
-        }
-        lifecycleScope.launch {
-            val frames = captureFrames(svc)
-            if (frames.isEmpty()) {
-                Log.w(EditorViewModel.TAG, "capture_empty")
-                return@launch
-            }
-            openEditor(frames)
-        }
-    }
-
-    /**
-     * Collects frames from the service, stopping at the product cap.
-     *
-     * The service captures asynchronously on its own handler, so this bridges that
-     * callback into a coroutine; the continuation resumes exactly once either way.
-     */
-    private suspend fun captureFrames(svc: ScrollCaptureService): List<Bitmap> =
-        suspendCancellableCoroutine { cont ->
-            svc.capturePostFrames(PostSession.MAX_SCREENS) { frames ->
-                if (cont.isActive) cont.resume(frames)
-            }
-        }
-
     private fun stitchPicked() {
         // Read metadata for EVERY pick before anything is decoded: the sort needs
         // the whole set, and the cap needs to know how many were offered so the UI
@@ -207,23 +173,6 @@ class StitchActivity : ComponentActivity() {
      * could not separate a bar from dense text on real captures. The reply box at
      * the bottom is still measured from the frames (it is not a system inset).
      */
-    private fun openEditor(frames: List<Bitmap>) {
-        val screens = frames.mapIndexed { i, bmp ->
-            EditableScreen(
-                id = "specimen%02d".format(i + 1),
-                bitmap = bmp,
-                keep = KeepRange.FULL,
-                // The captures are already in screen order; timestamps here are
-                // all but identical and would only add noise.
-                takenAtMillis = 0L,
-                displayName = "capture%02d".format(i + 1),
-            )
-        }
-        // respectUserOrder: these frames came out of the scroll capture in the one
-        // correct order. Sorting them by time would be sorting identical stamps.
-        viewModel.load(screens, topInsetPx = statusBarHeightPx(), respectUserOrder = true)
-    }
-
     private fun statusBarHeightPx(): Int {
         // Public API first: the actual inset of this window.
         val metrics = androidx.core.view.ViewCompat.getRootWindowInsets(window.decorView)
