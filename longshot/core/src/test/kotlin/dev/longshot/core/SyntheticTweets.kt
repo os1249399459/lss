@@ -142,7 +142,30 @@ object SyntheticTweets {
 
     /** Page dimensions used for every fixture, so screens are interchangeable. */
     const val WIDTH = 720
+
+    /** Rows in one captured screen, pinned chrome included. */
     const val SCREEN_ROWS = 1200
+
+    /**
+     * Pinned chrome painted onto every screen, OVER the content.
+     *
+     * 120 top / 169 bottom, matching the real X capture measured on the device (status
+     * bar plus header, and the 169-row navigation bar). Both are identical across
+     * screens so ChromeDetector can see them as pinned.
+     *
+     * The bars are OVERLAID, as they are on a device: the screen is still
+     * [SCREEN_ROWS] tall and chrome replaces the content rows it covers. A real capture
+     * behaves this way -- nobody gets 289 extra rows of scrollable page back just because
+     * the status bar is drawn on top -- so cropping leaves [matchableRows] rows to match.
+     */
+    const val TOP_BAR_ROWS = 120
+    const val BOTTOM_BAR_ROWS = 169
+
+    /** Total rows in one captured frame. */
+    const val FRAME_ROWS = SCREEN_ROWS
+
+    /** Rows of content left once the pinned chrome is removed: 911. */
+    const val MATCHABLE_ROWS = SCREEN_ROWS - TOP_BAR_ROWS - BOTTOM_BAR_ROWS
 
     /**
      * Builds one fixture.
@@ -184,6 +207,17 @@ object SyntheticTweets {
         // Computing them twice was the first version and the two copies disagreed for
         // the duplicate/zero-overlap variants, which is exactly the kind of drift a
         // harness must not have.
+        //
+        // GEOMETRY BUDGET: after cropping the pinned chrome only [MATCHABLE_ROWS] = 911
+        // rows are scorable, so any variant whose truth offset must be SCORED has to stay
+        // inside that window. The three that live there deliberately:
+        //   (i) BLANK_OVERLAP / (j) SPARSE / (k) CONTAMINATED_UNRELATED -> step 600.
+        // (e) ZERO_OVERLAP cannot: "no shared rows" is the whole point of the variant, and
+        // a truth below 911 would GIVE it shared rows. It therefore keeps the two-screen
+        // jump and is exercised through the matcher, which sees the raw frames and is
+        // supposed to refuse them -- not through IdentityScore, which cannot even be
+        // evaluated past the content height. (h) INSUFFICIENT is the same shape: its 1140
+        // step is what makes the overlap sub-minimum.)
         val offsets = IntArray(effectiveScreens) { i ->
             when (variant) {
                 // Overlap must land under what [CoreConfig.overlapMin] allows, so this
@@ -528,16 +562,61 @@ object SyntheticTweets {
         return Frame(f.width, f.height, out)
     }
 
-    /** Cuts one screen out of a page, clamping at the end. */
+    /**
+     * Cuts one screen out of a page, then paints the PINNED chrome over it.
+     *
+     * Real captures always show a status bar at the top and a navigation/reply bar at
+     * the bottom, and neither moves when the page scrolls. Fixtures that omitted them
+     * could not exercise ChromeDetector at all: it needs rows that are identical across
+     * every screen, and without pinned bars it correctly reports zero.
+     *
+     * Only [MATCHABLE_ROWS] of content survive the crop. Fixtures whose truth offset
+     * exceeds that are no longer scorable after cropping, so their steps must stay
+     * inside the window (see the offsets table in [build]).
+     */
     private fun slice(page: IntArray, offset: Int): Frame {
         val rows = page.size / WIDTH
-        val data = ByteArray(WIDTH * SCREEN_ROWS)
+        val data = ByteArray(WIDTH * FRAME_ROWS)
         for (y in 0 until SCREEN_ROWS) {
             val sy = (offset + y).coerceIn(0, rows - 1)
+            val dst = y * WIDTH
+            val src = sy * WIDTH
             for (x in 0 until WIDTH) {
-                data[y * WIDTH + x] = page[sy * WIDTH + x].toByte()
+                data[dst + x] = page[src + x].toByte()
             }
         }
-        return Frame(WIDTH, SCREEN_ROWS, data)
+        paintChrome(data)
+        return Frame(WIDTH, FRAME_ROWS, data)
+    }
+
+    /**
+     * Draws the pinned top and bottom bars into one screen.
+     *
+     * Deliberately identical on every screen (same pattern, same luma), which is what
+     * makes them detectable as pinned. The pattern carries edges so it is not mistaken
+     * for blank content, and it is unlike the page text so it cannot be confused with
+     * scrolling content either.
+     */
+    private fun paintChrome(data: ByteArray) {
+        if (TOP_BAR_ROWS > 0) {
+            for (y in 0 until TOP_BAR_ROWS) {
+                val base = y * WIDTH
+                for (x in 0 until WIDTH) {
+                    // A bar: platen background with a few fixed glyph-like marks.
+                    val mark = (x % 120 < 6) || (x % 240 in 100..160)
+                    data[base + x] = if (mark) 210.toByte() else 40.toByte()
+                }
+            }
+        }
+        if (BOTTOM_BAR_ROWS > 0) {
+            val start = FRAME_ROWS - BOTTOM_BAR_ROWS
+            for (y in start until FRAME_ROWS) {
+                val base = y * WIDTH
+                for (x in 0 until WIDTH) {
+                    val mark = (y - start) % 40 < 8 && x % 90 < 40
+                    data[base + x] = if (mark) 190.toByte() else 30.toByte()
+                }
+            }
+        }
     }
 }

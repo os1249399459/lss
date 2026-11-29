@@ -20,6 +20,22 @@ class SyntheticHarnessTest {
     private val seed = 20251128L
     private val tolerance = 2   // SYNTH_TOLERANCE_PX
 
+    /**
+     * The content area of one captured screen: the fixture's pinned chrome removed.
+     *
+     * Every match in this harness runs on CONTENT, because that is what the shipping
+     * path does ([PostSession] detects chrome and passes it as skipTop/skipBottom). The
+     * bars are identical on both frames, so leaving them in makes them overlap perfectly
+     * at a near-zero shift and outvote the real alignment -- which is exactly the
+     * `pair 1 off by -399` symptom.
+     */
+    private fun Frame.content(): Frame =
+        crop(SyntheticTweets.TOP_BAR_ROWS, SyntheticTweets.BOTTOM_BAR_ROWS)
+
+    /** Matches CONTENT to CONTENT, the way the product does. */
+    private fun matchCropped(prev: Frame, next: Frame, hint: Int = 0): Match =
+        OverlapMatcher().match(prev.content(), next.content(), hint = hint)
+
     // ------------------------------------------------------------ determinism
 
     @Test
@@ -147,7 +163,7 @@ class SyntheticHarnessTest {
             for (p in f.pairs) {
                 val a = f.screens[p.pairIndex - 1]
                 val b = f.screens[p.pairIndex]
-                val m = OverlapMatcher().match(a, b, hint = 400)
+                val m = matchCropped(a, b, hint = 400)
                 assertTrue("${v.tag} pair ${p.pairIndex} rejected: ${m.reason}", m.accepted)
                 assertTrue(
                     "${v.tag} pair ${p.pairIndex} off by ${m.shift - p.trueOffsetPx}",
@@ -175,7 +191,7 @@ class SyntheticHarnessTest {
     fun `baseline - zero overlap is refused when a hint is supplied`() {
         val f = SyntheticTweets.build(SyntheticTweets.Variant.ZERO_OVERLAP, seed, step = 400)
         for (p in f.pairs) {
-            val m = OverlapMatcher().match(
+            val m = matchCropped(
                 f.screens[p.pairIndex - 1], f.screens[p.pairIndex], hint = 400,
             )
             assertTrue(
@@ -192,7 +208,7 @@ class SyntheticHarnessTest {
         // row-variance profile is itself periodic. Cross-validation now refuses it.
         val f = SyntheticTweets.build(SyntheticTweets.Variant.ZERO_OVERLAP, seed, step = 400)
         for (i in 1 until f.screens.size) {
-            val m = OverlapMatcher().match(f.screens[i - 1], f.screens[i])
+            val m = matchCropped(f.screens[i - 1], f.screens[i])
             assertTrue(
                 "unrelated screens must never be stitched (got shift=${m.shift} ${m.reason})",
                 !m.accepted,
@@ -207,7 +223,7 @@ class SyntheticHarnessTest {
     @Test
     fun `baseline - the duplicate pair is identical or a zero shift`() {
         val f = SyntheticTweets.build(SyntheticTweets.Variant.NEAR_DUPLICATE, seed, step = 400)
-        val m = OverlapMatcher().match(f.screens[0], f.screens[1])
+        val m = matchCropped(f.screens[0], f.screens[1])
         // Either outcome is honest; what must NOT happen is a confident large shift.
         assertTrue(
             "duplicate pair produced a confident shift ${m.shift}",
@@ -226,7 +242,7 @@ class SyntheticHarnessTest {
             SyntheticTweets.SCREEN_ROWS - f.pairs[0].trueOffsetPx,
         )
         for (p in f.pairs) {
-            val m = OverlapMatcher().match(f.screens[p.pairIndex - 1], f.screens[p.pairIndex])
+            val m = matchCropped(f.screens[p.pairIndex - 1], f.screens[p.pairIndex])
             assertTrue(
                 "a sub-minimum overlap must not be accepted, got shift=${m.shift} (${m.reason})",
                 !m.accepted,
@@ -240,8 +256,11 @@ class SyntheticHarnessTest {
         // well as the true one. Asserting that property directly is what stops this
         // fixture from silently degrading into "just another text page".
         val f = SyntheticTweets.build(SyntheticTweets.Variant.AMBIGUOUS, seed, step = 400)
-        val a = f.screens[0]
-        val b = f.screens[1]
+        // Cropped: the pinned bars are identical on both frames, so their zero row
+        // variance would flatten the profiles and destroy the competing peak this
+        // variant exists to create (measured: at-truth 1246 raw, 0.36 cropped).
+        val a = f.screens[0].content()
+        val b = f.screens[1].content()
         val profileA = rowProfile(a)
         val profileB = rowProfile(b)
         val truth = f.pairs[0].trueOffsetPx
@@ -307,7 +326,7 @@ class SyntheticHarnessTest {
         val f = SyntheticTweets.build(SyntheticTweets.Variant.AMBIGUOUS, seed, step = 400)
         val truth = f.pairs[0].trueOffsetPx
         for (hint in intArrayOf(0, truth, truth + 300, truth - 300)) {
-            val m = OverlapMatcher().match(f.screens[0], f.screens[1], hint = hint)
+            val m = matchCropped(f.screens[0], f.screens[1], hint = hint)
             assertTrue(
                 "variant g with hint=$hint must be refused as unreliable, " +
                     "got accepted=${m.accepted} shift=${m.shift} (${m.reason})",
@@ -324,8 +343,8 @@ class SyntheticHarnessTest {
             for (p in f.pairs) {
                 val a = f.screens[p.pairIndex - 1]
                 val b = f.screens[p.pairIndex]
-                val hintless = OverlapMatcher().match(a, b)
-                val hinted = OverlapMatcher().match(a, b, hint = p.trueOffsetPx)
+                val hintless = matchCropped(a, b)
+                val hinted = matchCropped(a, b, hint = p.trueOffsetPx)
                 if (hintless.accepted != hinted.accepted) {
                     mismatches.add(
                         "variant=${v.tag} pair=${p.pairIndex} " +
@@ -367,7 +386,7 @@ class SyntheticHarnessTest {
             for (p in f.pairs) {
                 val a = f.screens[p.pairIndex - 1]
                 val b = f.screens[p.pairIndex]
-                val base = OverlapMatcher().match(a, b)
+                val base = matchCropped(a, b)
                 val hints = intArrayOf(
                     0,
                     p.trueOffsetPx,
@@ -379,7 +398,7 @@ class SyntheticHarnessTest {
                     5000,          // outside any legal range
                 )
                 for (h in hints) {
-                    val m = OverlapMatcher().match(a, b, hint = h)
+                    val m = matchCropped(a, b, hint = h)
                     if (m.accepted != base.accepted) {
                         mismatches.add(
                             "${v.tag} pair=${p.pairIndex} hint=$h verdict " +
@@ -459,7 +478,7 @@ class SyntheticHarnessTest {
         for (b in branches) {
             val f = SyntheticTweets.build(b.variant, seed, step = 400)
             val results = (1 until f.screens.size).map { i ->
-                OverlapMatcher().match(f.screens[i - 1], f.screens[i])
+                matchCropped(f.screens[i - 1], f.screens[i])
             }
             assertTrue(
                 "branch '${b.describe}' has no fixture that reaches it",
@@ -471,7 +490,7 @@ class SyntheticHarnessTest {
         for (v in SyntheticTweets.Variant.values()) {
             val f = SyntheticTweets.build(v, seed, step = 400)
             for (p in f.pairs) {
-                val m = OverlapMatcher().match(f.screens[p.pairIndex - 1], f.screens[p.pairIndex])
+                val m = matchCropped(f.screens[p.pairIndex - 1], f.screens[p.pairIndex])
                 println(
                     "BRANCH variant=${v.tag} pair=${p.pairIndex} " +
                         "accepted=${m.accepted} shift=${m.shift} reason=${m.reason}",
@@ -489,7 +508,7 @@ class SyntheticHarnessTest {
         for (v in SyntheticTweets.Variant.values()) {
             val f = SyntheticTweets.build(v, seed, step = 400)
             for (p in f.pairs) {
-                val m = OverlapMatcher().match(
+                val m = matchCropped(
                     f.screens[p.pairIndex - 1],
                     f.screens[p.pairIndex],
                     hint = 400,

@@ -35,6 +35,23 @@ class IdentityGateTest {
         return (r as AlignmentProposer.Result.Proposed).shift
     }
 
+    /**
+     * Crops the pinned chrome a fixture paints onto every screen.
+     *
+     * Cropped by the DECLARED bar heights, not by running [ChromeDetector]. This class
+     * tests the identity statistics, so the chrome geometry must be a known constant:
+     * detection is a separate contract with its own tests, and it is structurally unable
+     * to answer here. Variants (j)/(k)/(l) are almost entirely background, so the pair's
+     * median row difference is 0, the relative threshold collapses to 0, no row reads as
+     * pinned, and detection correctly returns 0/0 -- which would leave the bars in the
+     * frames this class scores.
+     */
+    private fun content(f: SyntheticTweets.Fixture): Pair<Frame, Frame> {
+        val a = f.screens[0].crop(SyntheticTweets.TOP_BAR_ROWS, SyntheticTweets.BOTTOM_BAR_ROWS)
+        val b = f.screens[1].crop(SyntheticTweets.TOP_BAR_ROWS, SyntheticTweets.BOTTOM_BAR_ROWS)
+        return a to b
+    }
+
     private fun score(a: Frame, b: Frame, shift: Int) = IdentityScore.at(a, b, shift)
 
     // ------------------------------------------------------------- separation
@@ -50,11 +67,15 @@ class IdentityGateTest {
             SyntheticTweets.Variant.C2_HOSTILE,
         )) {
             val f = fixture(v)
-            val a = f.screens[0]
-            val b = f.screens[1]
+            val (a, b) = content(f)
             val truth = f.pairs[0].trueOffsetPx
             val r = score(a, b, truth)
             assertTrue("${v.tag} must be defined at truth", r.defined)
+            // Exact, and it stays exact: cropping by the DECLARED bar heights is a
+            // row-aligned cut, so the compared content is byte-identical and the atom
+            // grid is not offset. (Cropping by a WRONG height, even by 2 rows, breaks
+            // this: the 8x8 block and 64-bin column grids then straddle the boundary and
+            // the scores drift to 0.03/0.97.)
             assertEquals("${v.tag} G1 at truth", 0.0, r.g1, 1e-9)
             assertEquals("${v.tag} G2 at truth", 1.0, r.g2, 1e-9)
         }
@@ -69,8 +90,7 @@ class IdentityGateTest {
             SyntheticTweets.Variant.INSUFFICIENT,
         )) {
             val f = fixture(v)
-            val a = f.screens[0]
-            val b = f.screens[1]
+            val (a, b) = content(f)
             val shift = propose(a, b)
             val r = score(a, b, shift)
             if (!r.defined) continue
@@ -86,8 +106,9 @@ class IdentityGateTest {
         // non-identity. Whether the product should accept such a pair is a spec
         // question, deliberately left open here.
         val f = fixture(SyntheticTweets.Variant.CLEAN_TEXT)
-        val a = f.screens[0]
-        val b = drifted(f.screens[1], 4)
+        val (ca, cb) = content(f)
+        val a = ca
+        val b = drifted(cb, 4)
         val r = score(a, b, f.pairs[0].trueOffsetPx)
         assertTrue(r.defined)
         assertTrue("drifted content must not read identical: G2=${r.g2}", r.g2 < 0.2)
@@ -107,7 +128,8 @@ class IdentityGateTest {
         // Variant (i): the truth overlap is pure background. Before the ink-only
         // repair this read 6750/6750 = 1.0000 -- a perfect score on nothing.
         val f = fixture(SyntheticTweets.Variant.BLANK_OVERLAP)
-        val r = score(f.screens[0], f.screens[1], f.pairs[0].trueOffsetPx)
+        val (a, b) = content(f)
+        val r = score(a, b, f.pairs[0].trueOffsetPx)
         assertFalse("blank overlap must not be defined", r.defined)
         assertTrue("G1 must be NaN, was ${r.g1}", r.g1.isNaN())
         assertTrue("G2 must be NaN, was ${r.g2}", r.g2.isNaN())
@@ -150,7 +172,8 @@ class IdentityGateTest {
         // Variant (j) at truth: every block is blank on both sides. Crediting them
         // produced 1.0000; ignoring them makes the domain empty.
         val f = fixture(SyntheticTweets.Variant.SPARSE)
-        val r = score(f.screens[0], f.screens[1], f.pairs[0].trueOffsetPx)
+        val (a, b) = content(f)
+        val r = score(a, b, f.pairs[0].trueOffsetPx)
         assertFalse("(j)'s truth overlap is blank, so it cannot be scored", r.defined)
         assertEquals(0L, r.occupiedBlocks)
     }
@@ -162,6 +185,9 @@ class IdentityGateTest {
         // Variant (d): the shortcut used to propose shift 1, where identity read an
         // intermediate 0.21/0.38. One row from the truth the answer is 0/1.
         val f = fixture(SyntheticTweets.Variant.NEAR_DUPLICATE)
+        // Byte-identical SCREENS include their identical chrome, so this test runs on
+        // the raw frames deliberately: the shortcut must propose the identity shift
+        // before any cropping happens.
         val a = f.screens[0]
         val b = f.screens[1]
         assertTrue("(d) frames must be identical", a.data.contentEquals(b.data))
@@ -206,17 +232,18 @@ class IdentityGateTest {
         // yet the proposer never lands there, because every shift around it has more
         // units and a lower residual. So a blank-overlap fixture gets a confident
         // proposal for content the identity score cannot define.
-        val land = AlignmentProposer.landscape(f.screens[0], f.screens[1], oMin)
+        val (ia, ib) = content(f)
+        val land = AlignmentProposer.landscape(ia, ib, oMin)
         assertTrue(
             "(i) must be substantially vacuous, was ${land.count { it.vacuous }}/${land.size}",
             land.count { it.vacuous } > land.size / 3,
         )
         // The shape of the defect, recorded as the measurement the next ruling needs:
         // at truth the domain is empty, at the proposal it is not.
-        val atTruth = score(f.screens[0], f.screens[1], f.pairs[0].trueOffsetPx)
+        val atTruth = score(ia, ib, f.pairs[0].trueOffsetPx)
         assertFalse("truth overlap must be empty", atTruth.defined)
         if (r is AlignmentProposer.Result.Proposed) {
-            val atProposal = score(f.screens[0], f.screens[1], r.shift)
+            val atProposal = score(ia, ib, r.shift)
             assertTrue(
                 "proposal ${r.shift} carries ink while truth does not: " +
                     "occ=${atProposal.occupiedBlocks}",
@@ -230,7 +257,8 @@ class IdentityGateTest {
         // Variant (j): 685 shifts tied at a perfect residual, 684 of them with zero
         // overlap ink. Keeping them would drown the real candidates.
         val f = fixture(SyntheticTweets.Variant.SPARSE)
-        val land = AlignmentProposer.landscape(f.screens[0], f.screens[1], oMin)
+        val (a, b) = content(f)
+        val land = AlignmentProposer.landscape(a, b, oMin)
         val vacuous = land.count { it.vacuous }
         assertTrue("most of (j)'s landscape must be vacuous, was $vacuous/${land.size}",
             vacuous > land.size / 2)
@@ -246,6 +274,8 @@ class IdentityGateTest {
     fun `the proposer covers the full admissible range regardless of any hint`() {
         // Evidence monotonicity: a hint may order evaluation but never prune it.
         val f = fixture(SyntheticTweets.Variant.CLEAN_TEXT)
+        // Deliberately RAW frames: this asserts the proposer's RANGE, not identity, so
+        // the full frame height is the geometry under test (1200 rows -> 1103 shifts).
         val a = f.screens[0]
         val b = f.screens[1]
         val land = AlignmentProposer.landscape(a, b, oMin)
