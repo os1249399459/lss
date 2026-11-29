@@ -17,26 +17,56 @@ android {
         versionName = "1.0.0"
     }
 
+    // ------------------------------------------------------------------ signing
+    //
+    // The release key is NEVER committed. It is read from a `keystore.properties`
+    // file (gitignored) or, in CI, from environment variables. A previous version
+    // shipped a PKCS12 keystore inside the repo and used it for RELEASE builds too,
+    // which meant anyone who cloned the repo could sign an APK that the platform
+    // treated as an update to ours. That key is gone: it was removed from the
+    // working tree and from every commit in history.
+    //
+    // Debug builds keep the standard debug keystore that AGP generates per-machine
+    // (~/.android/debug.keystore). That file is not in the repo and is not a
+    // release identity, so commits from different machines are not interchangeable
+    // — which is fine, because debug APKs are never distributed.
+    val keystoreProps = java.util.Properties().apply {
+        val f = rootProject.file("keystore.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    fun signingValue(prop: String, env: String): String? =
+        keystoreProps.getProperty(prop) ?: System.getenv(env)
+
+    val releaseStore = signingValue("storeFile", "LONGSHOT_KEYSTORE_PATH")
+    val releaseStorePassword = signingValue("storePassword", "LONGSHOT_KEYSTORE_PASSWORD")
+    val releaseKeyAlias = signingValue("keyAlias", "LONGSHOT_KEY_ALIAS")
+    val releaseKeyPassword = signingValue("keyPassword", "LONGSHOT_KEY_PASSWORD")
+
     signingConfigs {
-        // Stable key checked into the repo so every CI run produces an APK
-        // signed by the SAME key — otherwise Android refuses to upgrade an
-        // installed build ("app not installed" / Play Protect blocks update).
-        create("longshot") {
-            storeFile = file("longshot-debug.p12")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
-            storeType = "PKCS12"
+        // Only created when a real key is configured, so a release build without one
+        // must NOT silently fall back to the debug key.
+        if (releaseStore != null && releaseStorePassword != null &&
+            releaseKeyAlias != null && releaseKeyPassword != null
+        ) {
+            create("release") {
+                storeFile = rootProject.file(releaseStore)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
         }
     }
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("longshot")
+            // AGP's default debug keystore. Untracked, machine-local, never shipped.
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("longshot")
+            // If no release key is configured the build stays unsigned (AGP's
+            // behaviour) rather than borrowing the debug identity. CI builds
+            // debug APKs, so this is the honest default for a public repo.
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 

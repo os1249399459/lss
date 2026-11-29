@@ -27,3 +27,17 @@ testdata/scenarios/*/out/
 # downloaded CI artifacts (fetched on demand, never committed)
 artifacts/**/*.apk
 artifacts/**/*.zip
+
+# ---------------------------------------------------------------------------
+# Secrets: signing material must NEVER be committed.
+# A PKCS12 keystore was previously tracked here and used to sign release
+# builds; it was purged from all history. Keep it that way.
+# ---------------------------------------------------------------------------
+*.jks
+*.keystore
+*.p12
+keystore.properties
+*.pepk
+
+# Local scratchpads (handoff notes, session dumps)
+HANDOFF.md
