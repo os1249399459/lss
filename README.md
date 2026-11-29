@@ -149,7 +149,15 @@ publishing an unsigned APK.
 | `RELEASE_KEYSTORE_BASE64` | The release keystore, Base64-encoded (see below) |
 | `RELEASE_KEYSTORE_PASSWORD` | Keystore (store) password |
 | `RELEASE_KEY_ALIAS` | Key alias inside the keystore |
-| `RELEASE_KEY_PASSWORD` | Password for that key |
+| `RELEASE_KEY_PASSWORD` | Password for that key — **must equal `RELEASE_KEYSTORE_PASSWORD`** for a PKCS12 keystore, which cannot hold a separate key password |
+
+> **PKCS12 caveat, and why the release job checks it.** `keytool` creates PKCS12
+> keystores by default, and PKCS12 forces the key password to equal the store
+> password — `-keypass` is silently ignored. If the two secrets differ, Gradle fails
+> deep in `packageRelease` with *"Given final block not properly padded"*, which
+> names neither the secret nor the cause. The workflow therefore verifies the
+> keystore opens **before** building, and fails with a message that says exactly
+> which secret to fix. The safest setup is to set both secrets to the same value.
 
 Create the Base64 payload without ever writing the key into the repo:
 

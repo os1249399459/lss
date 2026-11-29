@@ -144,6 +144,47 @@ jobs:
           echo "path=$KEYSTORE" >> "$GITHUB_OUTPUT"
           echo "Decoded keystore: ${size} bytes"
 
+      # Prove the keystore actually OPENS with the passwords supplied, and that
+      # the alias exists, before Gradle spends five minutes building. Without this
+      # a wrong password only surfaces deep inside `packageRelease` as
+      # "Given final block not properly padded", which names neither the secret
+      # nor the store-vs-key password mismatch that causes it.
+      - name: Verify keystore opens with the supplied credentials
+        env:
+          STORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          KS_PATH: ${{ steps.decode.outputs.path }}
+        run: |
+          # PKCS12 forces the key password to equal the store password; a legacy
+          # JKS may differ. Detect the format directly from the magic bytes.
+          # JKS files start with 0xFEEDFEED; PKCS12 is DER and starts 0x30 (SEQUENCE).
+          MAGIC=$(od -An -tx1 -N4 "$KS_PATH" | tr -d ' \n')
+          case "$MAGIC" in
+            feedfeed) KIND="JKS" ;;
+            30*)      KIND="PKCS12" ;;
+            *)        KIND="unknown($MAGIC)" ;;
+          esac
+          echo "Keystore format: $KIND"
+
+          if [ "$STORE_PASS" != "$KEY_PASS" ] && [ "$KIND" = "PKCS12" ]; then
+            echo "::error::This is a PKCS12 keystore, which does not support a separate key password. Set RELEASE_KEY_PASSWORD to the SAME value as RELEASE_KEYSTORE_PASSWORD."
+            exit 1
+          fi
+
+          # -certreq reads the PRIVATE key, so it fails with exactly the error
+          # Gradle would hit when the key password is wrong.
+          KEYTOOL="$(dirname "$(command -v javac)")/keytool"
+          if ! "$KEYTOOL" -certreq -alias "$KEY_ALIAS" -keystore "$KS_PATH" \
+                 -storepass "$STORE_PASS" -keypass "$KEY_PASS" > /dev/null 2>/tmp/kt.err; then
+            echo "::error::The keystore could not be opened with the supplied credentials."
+            sed 's/^/    /' /tmp/kt.err || true
+            echo "    Check RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS and RELEASE_KEY_PASSWORD."
+            echo "    For a PKCS12 keystore the key password MUST equal the store password."
+            exit 1
+          fi
+          echo "Keystore opens and the key is readable."
+
       - name: Assemble signed release APK
         env:
           RELEASE_KEYSTORE_PATH: ${{ steps.decode.outputs.path }}
