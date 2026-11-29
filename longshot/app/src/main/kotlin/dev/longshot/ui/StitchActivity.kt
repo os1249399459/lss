@@ -81,10 +81,10 @@ class StitchActivity : ComponentActivity() {
                     EditorViewModel.TAG,
                     "pick_too_few count=${uris.size} min=${EditorViewModel.MIN_PICKS}",
                 )
-                // Reuses the picker's own label: res/values is outside this task's
-                // allowed files, so no new string can be introduced. The toast tells
-                // the user to pick again, and the log carries the exact counts.
-                toast(R.string.pick_screenshots)
+                // P10.1.1: a real message, not the picker's own label. The old
+                // `pick_screenshots` reuse told the user nothing about why nothing
+                // happened; this states the minimum they must pick.
+                toast(R.string.pick_too_few)
                 return@registerForActivityResult
             }
             pickedUris.clear()
