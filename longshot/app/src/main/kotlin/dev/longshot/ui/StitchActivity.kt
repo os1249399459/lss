@@ -1,6 +1,10 @@
 package dev.longshot.ui
 
 import android.content.Intent
+import android.media.MediaScannerConnection
+import android.os.Environment
+import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -49,9 +53,17 @@ class StitchActivity : ComponentActivity() {
             }
             lifecycleScope.launch {
                 val ok = withContext(Dispatchers.IO) { writeTo(uri, bmp) }
-                Log.i(EditorViewModel.TAG, if (ok) "export_ok" else "export_failed")
-                // The outcome has to reach the user, not just logcat.
-                if (!ok) toast(R.string.export_failed)
+                if (!ok) {
+                    Log.w(EditorViewModel.TAG, "export_failed")
+                    toast(R.string.export_failed)
+                    return@launch
+                }
+                // writeTo returned only after the OutputStream was closed, so the
+                // bytes are on disk before the scanner is asked to index them.
+                // The success prompt is emitted by the scanner's own callback, not
+                // here: telling the user "saved to gallery" before the index exists
+                // is exactly the lie this task is fixing.
+                publishToGallery(uri)
             }
         }
 
@@ -307,6 +319,103 @@ class StitchActivity : ComponentActivity() {
         exportLauncher.launch(intent)
     }
 
+    /**
+     * Makes an exported SAF document appear in the system gallery.
+     *
+     * `MediaScannerConnection.scanFile` takes a FILESYSTEM PATH. Handing it a SAF
+     * URI path is the bug this method exists to avoid: for
+     * `content://com.android.externalstorage.documents/document/primary%3ADownload%2Fx.png`
+     * that "path" is `/document/primary:Download/x.png`, which is not a file, so the
+     * scanner indexes nothing and returns no error. The real path is therefore
+     * reconstructed from the document id, and only for the provider that has one.
+     *
+     * Runs entirely on the scanner's own thread and reports through [onResult], so
+     * nothing here blocks the caller. Never requests a storage permission: the scan
+     * is performed by the media provider, not by this app reading the file.
+     */
+    private fun publishToGallery(uri: Uri) {
+        // A MediaStore document is already indexed by definition -- the picker wrote
+        // through MediaStore -- so a second scan would be a no-op.
+        if (uri.authority == MediaStore.AUTHORITY) {
+            Log.i(EditorViewModel.TAG, "gallery_already_indexed uri=$uri")
+            toast(R.string.export_saved_gallery)
+            return
+        }
+
+        val path = localFilePath(uri)
+        if (path == null) {
+            // Drive/OneDrive/other document providers: the bytes are not in this
+            // device's shared storage, so there is no path to scan. The export still
+            // succeeded; claiming "saved to gallery" would be false.
+            Log.i(
+                EditorViewModel.TAG,
+                "gallery_scan_skipped reason=no_local_path authority=${uri.authority}",
+            )
+            toast(R.string.export_saved)
+            return
+        }
+
+        try {
+            MediaScannerConnection.scanFile(
+                applicationContext,
+                arrayOf(path),
+                arrayOf(EXPORT_MIME),
+            ) { scannedUri, scanUri ->
+                // Called on a binder thread, so the Toast is posted to the UI thread.
+                runOnUiThread {
+                    if (scanUri != null) {
+                        Log.i(
+                            EditorViewModel.TAG,
+                            "gallery_scan_ok path=$path uri=$scanUri",
+                        )
+                        toast(R.string.export_saved_gallery)
+                    } else {
+                        Log.w(EditorViewModel.TAG, "gallery_scan_failed path=$path")
+                        toast(R.string.export_saved)
+                    }
+                }
+            }
+        } catch (e: SecurityException) {
+            // Defensive: the scan is performed by another process, but a provider
+            // variant could still refuse. The file is written either way.
+            Log.w(EditorViewModel.TAG, "gallery_scan_denied ${e.javaClass.simpleName}")
+            toast(R.string.export_saved)
+        } catch (e: Exception) {
+            Log.w(EditorViewModel.TAG, "gallery_scan_error ${e.javaClass.simpleName}")
+            toast(R.string.export_saved)
+        }
+    }
+
+    /**
+     * The real file path behind a SAF document URI, or null when there is none.
+     *
+     * Only the external-storage DocumentsProvider maps its document ids onto actual
+     * files on this device: `primary:Download/x.png` -> `/storage/emulated/0/Download/x.png`.
+     * Cloud providers have no local file, and pretending otherwise is what makes a
+     * scan silently do nothing.
+     *
+     * Deliberately does NOT test `File.exists()`: without a storage permission that
+     * stat can return false for a file this app legitimately just wrote, which would
+     * skip a scan that would have succeeded.
+     */
+    private fun localFilePath(uri: Uri): String? {
+        if (uri.authority != EXTERNAL_STORAGE_DOCUMENTS) return null
+        val docId = try {
+            DocumentsContract.getDocumentId(uri)
+        } catch (e: Exception) {
+            Log.w(EditorViewModel.TAG, "scan_docid_failed ${e.javaClass.simpleName}")
+            return null
+        }
+        val parts = docId.split(':', limit = 2)
+        if (parts.size != 2 || parts[1].isEmpty()) return null
+        val root = if (parts[0] == "primary") {
+            Environment.getExternalStorageDirectory()
+        } else {
+            java.io.File("/storage/${parts[0]}")
+        }
+        return java.io.File(root, parts[1]).absolutePath
+    }
+
     private fun toast(@androidx.annotation.StringRes resId: Int) {
         android.widget.Toast.makeText(this, resId, android.widget.Toast.LENGTH_SHORT).show()
     }
@@ -322,6 +431,13 @@ class StitchActivity : ComponentActivity() {
     }
 
     companion object {
+
+        /** The only MIME this app exports; also what the scanner is told to index. */
+        private const val EXPORT_MIME = "image/png"
+
+        /** The DocumentsProvider that maps document ids onto real local files. */
+        private const val EXTERNAL_STORAGE_DOCUMENTS =
+            "com.android.externalstorage.documents"
 
         fun intent(context: android.content.Context): Intent =
             Intent(context, StitchActivity::class.java)

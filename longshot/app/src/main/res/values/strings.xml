@@ -66,6 +66,8 @@
     <string name="export_needs_confirm">Confirm above to export</string>
     <string name="export_cancelled">Export cancelled</string>
     <string name="export_failed">Export failed</string>
+    <string name="export_saved_gallery">Saved to Gallery</string>
+    <string name="export_saved">Saved</string>
 
     <!-- Legacy capture screen (kept working, also translated) -->
 

@@ -62,6 +62,8 @@
     <string name="export_needs_confirm">请先在上方确认再导出</string>
     <string name="export_cancelled">已取消导出</string>
     <string name="export_failed">导出失败</string>
+    <string name="export_saved_gallery">已保存至相册</string>
+    <string name="export_saved">已保存</string>
 
     <!-- 旧版截屏界面 -->
 
