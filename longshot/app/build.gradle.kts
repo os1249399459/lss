@@ -43,10 +43,13 @@ android {
     fun signingValue(prop: String, env: String): String? =
         keystoreProps.getProperty(prop)?.takeIf { it.isNotBlank() } ?: System.getenv(env)
 
-    val releaseStore = signingValue("storeFile", "LONGSHOT_KEYSTORE_PATH")
-    val releaseStorePassword = signingValue("storePassword", "LONGSHOT_KEYSTORE_PASSWORD")
-    val releaseKeyAlias = signingValue("keyAlias", "LONGSHOT_KEY_ALIAS")
-    val releaseKeyPassword = signingValue("keyPassword", "LONGSHOT_KEY_PASSWORD")
+    // Environment variable names are the contract with CI (.github/workflows/
+    // build-longshot.yml sets exactly these four). `keystore.properties` is the
+    // local convenience path and is gitignored; CI only ever uses the env vars.
+    val releaseStore = signingValue("storeFile", "RELEASE_KEYSTORE_PATH")
+    val releaseStorePassword = signingValue("storePassword", "RELEASE_KEYSTORE_PASSWORD")
+    val releaseKeyAlias = signingValue("keyAlias", "RELEASE_KEY_ALIAS")
+    val releaseKeyPassword = signingValue("keyPassword", "RELEASE_KEY_PASSWORD")
 
     signingConfigs {
         // Only created when a real key is configured, so a release build without one
@@ -84,8 +87,8 @@ android {
         }
     }
 
-    // Debug APK filename carries version + code so downloaded artifacts are
-    // self-describing: longshot-v1.0.0-1-debug.apk
+    // APK filenames carry version + code so downloaded artifacts are
+    // self-describing: longshot-v1.0.0-1-debug.apk / longshot-v1.0.0-1-release.apk
     android.applicationVariants.all {
         val v = versionName
         val c = versionCode

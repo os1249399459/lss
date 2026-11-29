@@ -1,5 +1,9 @@
 # LongShot
 
+[![build-longshot](https://github.com/os1249399459/lss/actions/workflows/build-longshot.yml/badge.svg)](https://github.com/os1249399459/lss/actions/workflows/build-longshot.yml)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
+[![Platform: Android](https://img.shields.io/badge/Platform-Android-3DDC84.svg?logo=android&logoColor=white)](#requirements)
+
 > ### ⚠️ **Notice to Commercial Users**
 >
 > This project is licensed under **GPL-3.0**. Any commercial redistribution without
@@ -117,6 +121,52 @@ Install the debug APK from the CI artifact:
 gh run download RUN_ID         # RUN_ID from: gh run list --limit 1
 adb install -r longshot-v1.0.0-1-debug.apk
 ```
+
+### For Maintainers
+
+Releasing is entirely CI-driven. **Nobody needs a local Android SDK or a local
+signing key**, and no keystore is ever committed to the repository.
+
+Push a tag and the `release` job in `build-longshot.yml` does the rest:
+
+```bash
+git tag -a v1.0.1 -m "v1.0.1"
+git push origin v1.0.1
+```
+
+It decodes the keystore, builds and signs `assembleRelease`, verifies the
+signature with `apksigner`, deletes the temporary keystore, and publishes a GitHub
+Release with the APK attached.
+
+#### Required GitHub Secrets
+
+Add these under **Settings → Secrets and variables → Actions**. All four are
+required; the job checks for them first and fails with a clear message rather than
+publishing an unsigned APK.
+
+| Secret | Contents |
+|---|---|
+| `RELEASE_KEYSTORE_BASE64` | The release keystore, Base64-encoded (see below) |
+| `RELEASE_KEYSTORE_PASSWORD` | Keystore (store) password |
+| `RELEASE_KEY_ALIAS` | Key alias inside the keystore |
+| `RELEASE_KEY_PASSWORD` | Password for that key |
+
+Create the Base64 payload without ever writing the key into the repo:
+
+```bash
+base64 -w0 release.jks        # macOS: base64 -i release.jks | tr -d '\n'
+```
+
+Paste that single line into `RELEASE_KEYSTORE_BASE64`. Keep the original `.jks`
+somewhere safe and offline — **if you lose it you cannot ship an update that
+existing installs will accept.** For the same reason, never regenerate the key
+casually: Android treats a different signature as a different app.
+
+#### Forks and pull requests
+
+The `build` job needs no secrets, so a fork builds normally and produces a debug
+APK. The `release` job is gated on `github.ref_type == 'tag'`, so it simply does
+not run outside the upstream repository.
 
 ## Privacy and legal use
 

@@ -1,13 +1,28 @@
 name: build-longshot
 
-# Builds the MIT-derived long-screenshot app on GitHub Actions.
-# Artifact: app-debug.apk, downloadable from the run page.
+# Two jobs, deliberately separate:
+#
+#   build      every push / manual run. Debug APK only. Needs NO secrets, so a
+#              fork or a contributor's pull request works out of the box.
+#   release    tags matching v* only. Signs a RELEASE APK from four GitHub
+#              Secrets, then publishes a GitHub Release with the APK attached.
+#
+# Splitting them is what makes the release path fail-safe: a missing secret can
+# never break the debug build, and a fork does not inherit a red workflow it
+# cannot fix.
 
 on:
+  # A SINGLE `push:` entry. Two `push:` keys is a duplicate mapping key: YAML
+  # keeps the last one and silently discards the first, which would have deleted
+  # the branch build entirely.
+  #
+  # `paths` is deliberately NOT used. GitHub ANDs `paths` with `tags`, so a tag
+  # whose commit did not touch longshot/** would be filtered out and the release
+  # would never fire. The job-level `if:` below does the routing instead, which
+  # is explicit and has no such interaction.
   push:
-    paths:
-      - 'longshot/**'
-      - '.github/workflows/build-longshot.yml'
+    branches: ['**']
+    tags: ['v*']
   workflow_dispatch:
 
 defaults:
@@ -16,6 +31,9 @@ defaults:
 
 jobs:
   build:
+    # Runs for pushes and manual dispatch. Skipped for tag pushes so a release
+    # does not spend a second runner building an APK nobody downloads.
+    if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -50,3 +68,129 @@ jobs:
           path: longshot/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    # Tags only. This is the guard that keeps the signing path away from every
+    # ordinary push and from forks.
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      # Required to create the Release and upload the asset.
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.14'
+
+      - name: Install Android SDK 36
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SDKMGR="$(find "$SDK/cmdline-tools" -name sdkmanager -type f | head -1)"
+          echo "using $SDKMGR"
+          yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+          "$SDKMGR" "platforms;android-36" "build-tools;36.0.0" | tail -2
+
+      # Fail fast and CLEARLY if the signing secrets are absent, instead of
+      # producing an unsigned APK and publishing it as if it were signed.
+      - name: Verify signing secrets are present
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          missing=""
+          [ -z "$KEYSTORE_B64" ] && missing="$missing RELEASE_KEYSTORE_BASE64"
+          [ -z "$STORE_PASS" ]   && missing="$missing RELEASE_KEYSTORE_PASSWORD"
+          [ -z "$KEY_ALIAS" ]    && missing="$missing RELEASE_KEY_ALIAS"
+          [ -z "$KEY_PASS" ]     && missing="$missing RELEASE_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing signing secret(s):$missing"
+            echo "Add them in Settings -> Secrets and variables -> Actions."
+            echo "See the 'For Maintainers' section of README.md."
+            exit 1
+          fi
+          echo "All four signing secrets are present."
+
+      # The keystore is written to the RUNNER's temp dir, never the workspace,
+      # so it cannot be picked up by the artifact uploader or a later `git add`.
+      - name: Decode keystore
+        id: decode
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          KEYSTORE="$RUNNER_TEMP/release.jks"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE"
+          # Sanity check: a JKS/PKCS12 file is binary and non-trivial. A bad
+          # secret (wrong encoding, truncated paste) otherwise fails later with
+          # a confusing keystore error.
+          size=$(stat -c%s "$KEYSTORE")
+          if [ "$size" -lt 100 ]; then
+            echo "::error::Decoded keystore is only ${size} bytes; RELEASE_KEYSTORE_BASE64 is probably wrong."
+            exit 1
+          fi
+          chmod 600 "$KEYSTORE"
+          echo "path=$KEYSTORE" >> "$GITHUB_OUTPUT"
+          echo "Decoded keystore: ${size} bytes"
+
+      - name: Assemble signed release APK
+        env:
+          RELEASE_KEYSTORE_PATH: ${{ steps.decode.outputs.path }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          # build.gradle.kts reads exactly these four variables; if any is
+          # missing it leaves the release unsigned rather than falling back to
+          # the debug key, which is why the presence check above runs first.
+          gradle --no-daemon --stacktrace assembleRelease
+
+      - name: Verify the APK is signed
+        run: |
+          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -1)
+          if [ -z "$APK" ]; then
+            echo "::error::No release APK was produced."
+            exit 1
+          fi
+          echo "APK: $APK"
+          # apksigner ships with build-tools; a missing signature block here
+          # means the secrets were not picked up and must not be published.
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -r | head -1)
+          "$APKSIGNER" verify --print-certs "$APK" | head -20
+
+      # Always delete the decoded key, even if the build failed: it must not
+      # outlive the step that needed it.
+      - name: Remove temporary keystore
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/release.jks"
+          echo "Removed temporary keystore."
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: LongShot ${{ github.ref_name }}
+          body_path: RELEASE_NOTES_v1.0.0.md
+          draft: false
+          prerelease: false
+          files: longshot/app/build/outputs/apk/release/*.apk
+          fail_on_unmatched_files: true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: longshot-release
+          path: longshot/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
