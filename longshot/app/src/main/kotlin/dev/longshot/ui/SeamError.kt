@@ -21,6 +21,13 @@ data class SeamError(
     /** Localizable reason; the dialog formats this id with `R.string.seam_error_message`. */
     @StringRes val reasonRes: Int,
     /**
+     * What the user can actually DO about this failure (P10.0).
+     *
+     * A named cause with no instruction is a dead end, so every failure maps to one
+     * of these and the dialog renders the matching sentence as its recovery line.
+     */
+    @StringRes val recoveryRes: Int = R.string.seam_recovery_overlap,
+    /**
      * True when both matchers failed on a nested-image seam.
      *
      * The dialog uses it to drop the "adjust the crop" advice: adjusting a crop cannot
@@ -49,24 +56,36 @@ data class SeamError(
                         screenFrom = p.index,
                         screenTo = p.index + 1,
                         reasonRes = R.string.seam_reason_complex,
+                        recoveryRes = R.string.seam_recovery_overlap,
                         isComplexSeam = true,
                     )
                 }
-                val reason: Int? = when (p.status) {
+                // Reason AND remedy together: a status without a next step leaves the
+                // user stuck in a blocking dialog, which is the P10.0 defect.
+                val reason: Pair<Int, Int>? = when (p.status) {
                     PairStatus.Ok -> null
-                    PairStatus.OverlapTooSmall -> R.string.seam_reason_overlap_too_small
-                    PairStatus.SuspectedMissingScreen -> R.string.seam_reason_missing_screen
-                    PairStatus.Unreliable -> R.string.seam_reason_unreliable
-                    PairStatus.DuplicateFrame -> R.string.seam_reason_duplicate
-                    PairStatus.LowTexture -> R.string.seam_reason_low_texture
-                    PairStatus.RangesLeaveNoOverlap -> R.string.seam_reason_crop_removed
+                    // Misaligned or a screen was skipped: both are cured by re-shooting
+                    // with more shared content, so they share the overlap sentence.
+                    PairStatus.OverlapTooSmall ->
+                        R.string.seam_reason_overlap_too_small to R.string.seam_recovery_overlap
+                    PairStatus.SuspectedMissingScreen ->
+                        R.string.seam_reason_missing_screen to R.string.seam_recovery_overlap
+                    PairStatus.Unreliable ->
+                        R.string.seam_reason_unreliable to R.string.seam_recovery_overlap
+                    PairStatus.DuplicateFrame ->
+                        R.string.seam_reason_duplicate to R.string.seam_recovery_duplicate
+                    PairStatus.LowTexture ->
+                        R.string.seam_reason_low_texture to R.string.seam_recovery_overlap
+                    PairStatus.RangesLeaveNoOverlap ->
+                        R.string.seam_reason_crop_removed to R.string.seam_recovery_overlap
                 }
                 // Kotlin does not smart-cast `?: continue` across statements.
-                val res = reason ?: continue
+                val pair = reason ?: continue
                 return SeamError(
                     screenFrom = p.index,
                     screenTo = p.index + 1,
-                    reasonRes = res,
+                    reasonRes = pair.first,
+                    recoveryRes = pair.second,
                 )
             }
             return null

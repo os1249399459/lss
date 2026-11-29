@@ -73,6 +73,13 @@ class StitchActivity : ComponentActivity() {
                 viewModel = viewModel,
                 onPick = { pickLauncher.launch(EditorViewModel.pickIntent()) },
                 onExport = { bmp -> export(bmp) },
+                // Same picker, but the dialog has already cleared the dead session,
+                // so cancelling the picker lands on an empty editor instead of the
+                // five screens whose seam just failed.
+                onReselect = {
+                    pickedUris.clear()
+                    pickLauncher.launch(EditorViewModel.pickIntent())
+                },
             )
         }
     }

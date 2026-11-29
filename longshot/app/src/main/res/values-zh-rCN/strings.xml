@@ -65,4 +65,22 @@
     <!-- 旧版截屏界面 -->
 
     <!-- 截屏进度通知 -->
+
+    <!-- P10.0：可操作的恢复指引。用新增键而不是改上面两句，
+         `truncation_notice` 与 `seam_error_message` 被 StringResourceParityTest 逐字锁定。 -->
+    <string name="seam_action_reselect">重新选择截图</string>
+    <string name="seam_action_dismiss">暂不处理</string>
+    <string name="seam_recovery_overlap">画面错位或缺少截图。请竖直滚动，并确保相邻截图的重叠部分至少有 20%。</string>
+    <string name="seam_recovery_duplicate">检测到重复的截图，请删除多余的那一张。</string>
+    <string name="seam_recovery_truncated">已达到 5 屏上限。请先拼接这一部分，再新开一次会话拼接剩余内容。</string>
+    <string name="truncation_tip">提示：较长的帖子可先导出这一部分，再继续拼接后面的内容。</string>
+
+    <!-- 导出前预览：打开系统保存对话框前先全屏确认 -->
+    <string name="export_preview_title">检查接缝</string>
+    <string name="export_preview_hint">保存前请放大检查接缝是否对齐。</string>
+    <string name="export_preview_confirm">确认并导出</string>
+    <string name="export_preview_back">返回</string>
+    <string name="export_preview_zoom_in">放大</string>
+    <string name="export_preview_zoom_out">缩小</string>
+    <string name="export_preview_reset_zoom">适应屏幕</string>
 </resources>

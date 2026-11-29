@@ -69,4 +69,23 @@
     <!-- Legacy capture screen (kept working, also translated) -->
 
     <!-- Capture progress notifications -->
+
+    <!-- P10.0: actionable recovery. New keys rather than edits to the sentences above:
+         `truncation_notice` and `seam_error_message` are pinned verbatim by
+         StringResourceParityTest, so appending to them would fail the build. -->
+    <string name="seam_action_reselect">Reselect screenshots</string>
+    <string name="seam_action_dismiss">Dismiss</string>
+    <string name="seam_recovery_overlap">Screens are misaligned or missing. Please scroll vertically and ensure consecutive screens overlap by at least 20%.</string>
+    <string name="seam_recovery_duplicate">Duplicate screenshots detected. Please remove the extra screen.</string>
+    <string name="seam_recovery_truncated">Reached 5-screen limit. Please stitch the first part, then start a new session for the rest.</string>
+    <string name="truncation_tip">Tip: For longer threads, export this part first, then continue.</string>
+
+    <!-- Export preview: a full-screen check before the SAF picker opens -->
+    <string name="export_preview_title">Check the seams</string>
+    <string name="export_preview_hint">Please zoom in to check the seams before saving.</string>
+    <string name="export_preview_confirm">Confirm &amp; Export</string>
+    <string name="export_preview_back">Back</string>
+    <string name="export_preview_zoom_in">Zoom in</string>
+    <string name="export_preview_zoom_out">Zoom out</string>
+    <string name="export_preview_reset_zoom">Fit to screen</string>
 </resources>

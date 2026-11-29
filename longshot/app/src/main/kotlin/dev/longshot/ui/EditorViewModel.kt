@@ -55,6 +55,15 @@ data class EditorState(
      * banner: after a toast fades, a truncated result looks like the whole post.
      */
     val droppedByCap: Int = 0,
+    /**
+     * True while the full-screen export preview is showing (P10.0).
+     *
+     * Export must never jump straight to the SAF picker: the composed image is the
+     * only chance to see the seams, and a wrong seam saved to the gallery is not
+     * undoable. State lives here rather than in the composable so a rotation does
+     * not silently drop the user back to the editor with the picker pending.
+     */
+    val previewingExport: Boolean = false,
 ) {
     /**
      * Data for the persistent truncation banner, or null when nothing was cut.
@@ -242,6 +251,43 @@ class EditorViewModel : ViewModel() {
     /** Hides the dialog. The seam is still broken, so export stays blocked. */
     fun dismissSeamError() {
         _state.value = _state.value.copy(seamError = null)
+    }
+
+    /**
+     * Clears the session so the user can pick screenshots again (P10.0).
+     *
+     * A seam dialog's "Reselect" must return to a CLEAN picker, not to the same
+     * broken five screens with the dialog closed: the failure is in what was picked,
+     * so keeping the frames would only reproduce it. Bitmaps are released here
+     * because nothing else owns them once the session is gone.
+     */
+    fun resetSession() {
+        editor = null
+        frames = emptyList()
+        _state.value = EditorState()
+    }
+
+    /** Opens the full-screen preview that precedes the SAF picker. */
+    fun startExportPreview() {
+        if (_state.value.exportBlocked) return
+        if (_state.value.result?.stitched == null) return
+        _state.value = _state.value.copy(previewingExport = true)
+    }
+
+    /** Backs out of the preview without exporting. Nothing is written. */
+    fun cancelExportPreview() {
+        _state.value = _state.value.copy(previewingExport = false)
+    }
+
+    /**
+     * Leaves the preview and hands the bitmap to the caller, which opens the SAF
+     * picker. The preview is dismissed first so the system dialog is not covered by
+     * it on return.
+     */
+    fun confirmExport(): Stitched? {
+        val stitched = _state.value.result?.stitched ?: return null
+        _state.value = _state.value.copy(previewingExport = false)
+        return stitched
     }
 
     fun confirmCropWarning() {
