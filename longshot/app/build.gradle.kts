@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -30,12 +32,16 @@ android {
     // (~/.android/debug.keystore). That file is not in the repo and is not a
     // release identity, so commits from different machines are not interchangeable
     // — which is fine, because debug APKs are never distributed.
-    val keystoreProps = java.util.Properties().apply {
-        val f = rootProject.file("keystore.properties")
-        if (f.exists()) f.inputStream().use { load(it) }
+    // `java.util.Properties` written inline inside `android { }` is ambiguous there
+    // (Gradle exposes a `java` extension), so the type is imported at the top of
+    // this file and referred to by its simple name.
+    val keystoreProps = Properties()
+    val propsFile = rootProject.file("keystore.properties")
+    if (propsFile.exists()) {
+        propsFile.inputStream().use { stream -> keystoreProps.load(stream) }
     }
     fun signingValue(prop: String, env: String): String? =
-        keystoreProps.getProperty(prop) ?: System.getenv(env)
+        keystoreProps.getProperty(prop)?.takeIf { it.isNotBlank() } ?: System.getenv(env)
 
     val releaseStore = signingValue("storeFile", "LONGSHOT_KEYSTORE_PATH")
     val releaseStorePassword = signingValue("storePassword", "LONGSHOT_KEYSTORE_PASSWORD")
