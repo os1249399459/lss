@@ -5,6 +5,10 @@
 
     <!-- Editor screen -->
     <string name="editor_title">Edit long image</string>
+    <!-- Anti-leech notice. Visible in the main screen, not hidden behind an About
+         page: a repackaged build that strips this file still fails the GPL, but a
+         user who was sold this app should see the truth immediately. -->
+    <string name="license_notice">This is the original open-source version of LongShot (GPL-3.0). If you paid for this app, you were scammed.</string>
     <string name="session_summary">%1$d/%2$d screens selected</string>
     <string name="pick_screenshots">Pick screenshots</string>
     <string name="pick_too_few">Please select at least 2 screenshots.</string>

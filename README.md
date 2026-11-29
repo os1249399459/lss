@@ -1,5 +1,11 @@
 # LongShot
 
+> ### ⚠️ **Notice to Commercial Users**
+>
+> This project is licensed under **GPL-3.0**. Any commercial redistribution without
+> open-sourcing your modifications will result in a DMCA takedown. Commercial
+> licensing is available upon request.
+
 **Pixel-perfect stitching for X/Twitter threads.**
 
 Stitch 2–5 consecutive screenshots of a single post detail page into one clean,
@@ -126,10 +132,19 @@ adb install -r longshot-v1.0.0-1-debug.apk
 
 ## Credits and license
 
-Derived from the MIT-licensed
+LongShot is licensed under the **GNU General Public License v3.0** — see
+[LICENSE](LICENSE). You may use, study, share and modify it; if you distribute a
+modified version, you must make your source available under the same licence.
+
+It is derived from the MIT-licensed
 [garregusev/android-scroll-capture](https://github.com/garregusev/android-scroll-capture)
-by Igor ([@garregusev](https://github.com/garregusev)). The upstream license text
-is included at [`longshot/LICENSE-UPSTREAM-MIT`](longshot/LICENSE-UPSTREAM-MIT).
+by Igor ([@garregusev](https://github.com/garregusev)). MIT is compatible with
+GPL-3.0, so that code is redistributed here under GPL-3.0 with the original
+notice preserved at [`longshot/LICENSE-UPSTREAM-MIT`](longshot/LICENSE-UPSTREAM-MIT).
+
+**Commercial use** is permitted by the GPL, but any redistribution must also be
+open-sourced under the GPL. If you need to ship a closed-source derivative,
+contact the maintainers for a separate commercial licence.
 
 ## Changelog
 

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 LongShot contributors. Licensed under GPL-3.0.
+// See LICENSE for the full text. Portions derived from garregusev/android-scroll-capture (MIT),
+// see longshot/LICENSE-UPSTREAM-MIT.
+
 package dev.longshot.ui
 
 import android.graphics.Bitmap
@@ -192,6 +196,16 @@ fun EditorScreen(
                     PostSession.MAX_SCREENS,
                 ),
                 style = MaterialTheme.typography.bodySmall,
+            )
+
+            // Anti-leech notice (GPL-3.0). Deliberately near the top of the main
+            // screen: a repackaged build that removes it still breaches the licence,
+            // but a user who was charged for this app deserves to find out here
+            // rather than never.
+            Text(
+                stringResource(R.string.license_notice),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             // Persistent, non-blocking: the cap did something irreversible, so the

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 LongShot contributors. Licensed under GPL-3.0.
+// See LICENSE for the full text. Portions derived from garregusev/android-scroll-capture (MIT),
+// see longshot/LICENSE-UPSTREAM-MIT.
+
 package dev.longshot.ui
 
 import androidx.compose.foundation.layout.Arrangement

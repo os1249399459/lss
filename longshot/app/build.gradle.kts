@@ -62,7 +62,15 @@ android {
             // AGP's default debug keystore. Untracked, machine-local, never shipped.
         }
         release {
-            isMinifyEnabled = false
+            // R8: shrink, obfuscate and strip unused resources. The app ships no
+            // reflection-based framework, so the default AGP rules are sufficient;
+            // the file below is the place to add any that are not.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             // If no release key is configured the build stays unsigned (AGP's
             // behaviour) rather than borrowing the debug identity. CI builds
             // debug APKs, so this is the honest default for a public repo.

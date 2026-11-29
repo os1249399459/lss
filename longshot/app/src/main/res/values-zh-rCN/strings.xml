@@ -5,6 +5,9 @@
 
     <!-- 编辑界面 -->
     <string name="editor_title">编辑长图</string>
+    <!-- 防倒卖声明。放在主界面而不是藏进“关于”页：被二次打包的版本即使删掉这行
+         也仍然违反 GPL，但付费购买的用户应当立刻看到真相。 -->
+    <string name="license_notice">这是 LongShot 的原版开源版本（GPL-3.0）。如果您为这个应用付过费，说明您被骗了。</string>
     <string name="session_summary">已选 %1$d/%2$d 屏</string>
     <string name="pick_screenshots">选择截图</string>
     <string name="pick_too_few">请至少选择 2 张截图。</string>
