@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import dev.longshot.R
 import dev.longshot.core.CaptureOrder
 import dev.longshot.core.CaptureSession
+import dev.longshot.core.ContractKeys
 import dev.longshot.core.EditResult
 import dev.longshot.core.Frame
 import dev.longshot.core.PostSession
@@ -356,16 +357,26 @@ class EditorViewModel : ViewModel() {
     companion object {
         const val TAG = "StitchApp"
 
-        /** Gallery multiselect. Returns every pick; the cap is applied on load. */
-        fun pickIntent(): android.content.Intent =
-            android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(android.content.Intent.CATEGORY_OPENABLE)
-                type = "image/*"
-                putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true)
-                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-            }
+        /**
+         * P10.1: how many images the system picker may return.
+         *
+         * The picker itself enforces the range, so the user cannot start a session
+         * that is already invalid: one screenshot cannot be stitched, and more than
+         * [PostSession.MAX_SCREENS] would be silently truncated. Enforcing it HERE
+         * (rather than only after the fact) is what makes the limit honest.
+         */
+        val MIN_PICKS: Int get() = ContractKeys.MIN_IMAGES
+        val MAX_PICKS: Int get() = PostSession.MAX_SCREENS
 
+        /**
+         * Reads the picked URIs out of a photo-picker result.
+         *
+         * `PickMultipleVisualMedia` returns a single `data` URI for one image and
+         * `clipData` for several, so both shapes are handled. Order is the picker's
+         * (i.e. the user's tap order) and is deliberately NOT trusted: the session is
+         * re-sorted chronologically in [load], which is the only place that decides
+         * how a list of screens is ordered.
+         */
         fun readPicked(result: android.content.Intent?): List<android.net.Uri> {
             if (result == null) return emptyList()
             val clip = result.clipData

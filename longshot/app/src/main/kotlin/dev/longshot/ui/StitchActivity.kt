@@ -55,10 +55,38 @@ class StitchActivity : ComponentActivity() {
             }
         }
 
+    /**
+     * P10.1: the AndroidX system photo picker, not a custom gallery.
+     *
+     * `PickMultipleVisualMedia` is backed by the platform photo picker (and the
+     * Play-services backport on older devices), so it needs NO storage permission:
+     * the user grants access to the specific images they tap and nothing else. The
+     * min/max counts are declared on the contract so the picker owns the 2-5 rule
+     * and the user cannot return a session that is already unusable.
+     *
+     * The previous implementation launched ACTION_OPEN_DOCUMENT, which is the
+     * document browser ("Files"), not the photo picker, and on some devices is
+     * redirected to a picker that returns no result at all.
+     */
     private val pickLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-            val uris = EditorViewModel.readPicked(res.data)
+        registerForActivityResult(
+            ActivityResultContracts.PickMultipleVisualMedia(EditorViewModel.MAX_PICKS),
+        ) { uris: List<Uri> ->
             if (uris.isEmpty()) return@registerForActivityResult
+            if (uris.size < EditorViewModel.MIN_PICKS) {
+                // The contract's max is exact but its min is a documented hint some
+                // pickers ignore, so the floor is enforced here. Nothing was stitched,
+                // so no session is left half-built.
+                Log.w(
+                    EditorViewModel.TAG,
+                    "pick_too_few count=${uris.size} min=${EditorViewModel.MIN_PICKS}",
+                )
+                // Reuses the picker's own label: res/values is outside this task's
+                // allowed files, so no new string can be introduced. The toast tells
+                // the user to pick again, and the log carries the exact counts.
+                toast(R.string.pick_screenshots)
+                return@registerForActivityResult
+            }
             pickedUris.clear()
             pickedUris.addAll(uris)
             // Decode and open the editor at once so the preview appears without a
@@ -71,14 +99,14 @@ class StitchActivity : ComponentActivity() {
         setContent {
             EditorScreen(
                 viewModel = viewModel,
-                onPick = { pickLauncher.launch(EditorViewModel.pickIntent()) },
+                onPick = { pickLauncher.launch(pickVisualMediaImageOnly()) },
                 onExport = { bmp -> export(bmp) },
                 // Same picker, but the dialog has already cleared the dead session,
                 // so cancelling the picker lands on an empty editor instead of the
                 // five screens whose seam just failed.
                 onReselect = {
                     pickedUris.clear()
-                    pickLauncher.launch(EditorViewModel.pickIntent())
+                    pickLauncher.launch(pickVisualMediaImageOnly())
                 },
             )
         }
@@ -130,6 +158,39 @@ class StitchActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Restricts the picker to images.
+     *
+     * Without this the system picker also offers video, which decodes to a null
+     * bitmap here and would silently shrink the session below the 2-image floor.
+     */
+    private fun pickVisualMediaImageOnly() = androidx.activity.result.PickVisualMediaRequest(
+        ActivityResultContracts.PickVisualMedia.ImageOnly,
+    )
+
+    /**
+     * First of [columns] that holds a plausible epoch-millis value, or 0.
+     *
+     * DATE_TAKEN is already millis; DATE_ADDED is SECONDS and must be scaled, which
+     * the magnitude check distinguishes without hardcoding which column it came from.
+     * A zero is honest ("unknown") and pushes [CaptureOrder] to its filename fallback
+     * instead of inventing a time.
+     */
+    private fun firstNonNullLong(
+        c: android.database.Cursor,
+        vararg columns: String,
+    ): Long {
+        for (col in columns) {
+            val i = c.getColumnIndex(col)
+            if (i < 0 || c.isNull(i)) continue
+            val v = c.getLong(i)
+            if (v <= 0L) continue
+            // Anything below ~1973 in millis is really a seconds timestamp.
+            return if (v < 100_000_000_000L) v * 1000L else v
+        }
+        return 0L
+    }
+
     /** One picked image plus the metadata the sorter and the budget need. */
     private data class PickedMeta(
         val uri: Uri,
@@ -148,12 +209,22 @@ class StitchActivity : ComponentActivity() {
         try {
             var name = uri.lastPathSegment?.substringAfterLast('/') ?: "image"
             var taken = 0L
+            // P10.1: chronological order must not depend on the picker's array order,
+            // so a real timestamp is required. MediaStore's DATE_TAKEN is the capture
+            // time and is the only column that means "when this screenshot was taken";
+            // DATE_ADDED/DATE_MODIFIED are file-system times that a copy or a restore
+            // rewrites. The photo picker hands back MediaStore URIs, so these columns
+            // resolve for it -- unlike the previous guessed lowercase "date_modified",
+            // which is not a MediaStore column name and therefore always returned null.
             contentResolver.query(uri, null, null, null, null)?.use { c ->
                 if (c.moveToFirst()) {
                     val ni = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
                     if (ni >= 0) c.getString(ni)?.let { name = it }
-                    val di = c.getColumnIndex("date_modified")
-                    if (di >= 0 && !c.isNull(di)) taken = c.getLong(di) * 1000L
+                    taken = firstNonNullLong(
+                        c,
+                        android.provider.MediaStore.Images.ImageColumns.DATE_TAKEN,
+                        android.provider.MediaStore.Images.ImageColumns.DATE_ADDED,
+                    )
                 }
             }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
