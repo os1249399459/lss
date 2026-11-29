@@ -81,6 +81,8 @@
     <string name="export_preview_hint">保存前请放大检查接缝是否对齐。</string>
     <string name="export_preview_confirm">确认并导出</string>
     <string name="export_preview_back">返回</string>
+    <string name="preview_tap_for_detail">点击查看大图</string>
+    <string name="action_close">关闭</string>
     <string name="export_preview_zoom_in">放大</string>
     <string name="export_preview_zoom_out">缩小</string>
     <string name="export_preview_reset_zoom">适应屏幕</string>

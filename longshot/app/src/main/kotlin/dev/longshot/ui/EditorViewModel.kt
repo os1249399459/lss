@@ -25,6 +25,21 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * Why the full-screen image view was opened.
+ *
+ * The image view itself is shared; this is the only thing that differs between the
+ * two entry points. Keeping it an enum (rather than a boolean plus a boolean) makes
+ * the two states mutually exclusive by construction.
+ */
+enum class PreviewPurpose {
+    /** Opened from the Export button: the bottom button confirms and opens SAF. */
+    EXPORT,
+
+    /** Opened by tapping the thumbnail: read-only, the bottom button just closes. */
+    INSPECT,
+}
+
 /** What the editor screen is showing right now. */
 data class EditorState(
     val screens: List<EditableScreen> = emptyList(),
@@ -57,14 +72,17 @@ data class EditorState(
      */
     val droppedByCap: Int = 0,
     /**
-     * True while the full-screen export preview is showing (P10.0).
+     * Why the full-screen image view is open, or null when it is closed.
      *
-     * Export must never jump straight to the SAF picker: the composed image is the
-     * only chance to see the seams, and a wrong seam saved to the gallery is not
-     * undoable. State lives here rather than in the composable so a rotation does
-     * not silently drop the user back to the editor with the picker pending.
+     * ONE flag with two meanings rather than two booleans: the image view is a single
+     * component, and it must never be possible to be "previewing for export" and
+     * "just looking" at the same time. [PreviewPurpose] decides what the bottom
+     * button does, nothing else.
+     *
+     * It lives in the ViewModel, not the composable, so a rotation does not silently
+     * drop the user back to the editor mid-inspection.
      */
-    val previewingExport: Boolean = false,
+    val preview: PreviewPurpose? = null,
 ) {
     /**
      * Data for the persistent truncation banner, or null when nothing was cut.
@@ -272,22 +290,41 @@ class EditorViewModel : ViewModel() {
     fun startExportPreview() {
         if (_state.value.exportBlocked) return
         if (_state.value.result?.stitched == null) return
-        _state.value = _state.value.copy(previewingExport = true)
+        _state.value = _state.value.copy(preview = PreviewPurpose.EXPORT)
     }
 
-    /** Backs out of the preview without exporting. Nothing is written. */
-    fun cancelExportPreview() {
-        _state.value = _state.value.copy(previewingExport = false)
+    /**
+     * Opens the same full-screen view in read-only mode, from the thumbnail.
+     *
+     * Deliberately allowed even when export is blocked: looking at the result is
+     * always legitimate, and a blocked export must not also hide the image from the
+     * user trying to understand why.
+     */
+    fun startInspectPreview() {
+        if (_state.value.result?.stitched == null) return
+        _state.value = _state.value.copy(preview = PreviewPurpose.INSPECT)
+    }
+
+    /**
+     * Backs out of the preview. Nothing is written, and no session state is touched:
+     * the frames, the editor and the last result all survive, so returning is cheap.
+     */
+    fun cancelPreview() {
+        _state.value = _state.value.copy(preview = null)
     }
 
     /**
      * Leaves the preview and hands the bitmap to the caller, which opens the SAF
      * picker. The preview is dismissed first so the system dialog is not covered by
      * it on return.
+     *
+     * Only valid from [PreviewPurpose.EXPORT]: from the read-only view there is no
+     * export to confirm, so this returns null rather than surprising the user.
      */
     fun confirmExport(): Stitched? {
+        if (_state.value.preview != PreviewPurpose.EXPORT) return null
         val stitched = _state.value.result?.stitched ?: return null
-        _state.value = _state.value.copy(previewingExport = false)
+        _state.value = _state.value.copy(preview = null)
         return stitched
     }
 

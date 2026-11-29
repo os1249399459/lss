@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -149,13 +150,17 @@ fun EditorScreen(
         )
     }
 
-    // P10.0: export goes through a full-screen check. Rendered INSTEAD of the editor
-    // (not as an overlay) so the whole viewport is available for reading a seam.
+    // The full-screen image view is ONE component serving two entry points: the
+    // Export button (confirm) and the thumbnail (read-only). Rendered INSTEAD of the
+    // editor, not as an overlay, so the whole viewport is available for reading a
+    // seam.
+    val purpose = state.preview
     val stitchedNow = state.result?.stitched
-    if (state.previewingExport && stitchedNow != null) {
+    if (purpose != null && stitchedNow != null) {
         ExportPreviewScreen(
             stitched = stitchedNow,
             preview = preview,
+            mode = purpose,
             onConfirm = {
                 // Clear the flag BEFORE launching SAF: otherwise the preview is still
                 // on screen when the user comes back from the system dialog.
@@ -163,7 +168,7 @@ fun EditorScreen(
                     preview?.let(onExport)
                 }
             },
-            onBack = { viewModel.cancelExportPreview() },
+            onClose = { viewModel.cancelPreview() },
         )
         return
     }
@@ -239,13 +244,24 @@ fun EditorScreen(
             // reported through the single dialog rather than drawn on the image.
             val previewBmp = preview
             if (previewBmp != null) {
+                // Tapping the thumbnail opens the SAME full-screen zoom component the
+                // export flow uses, in read-only mode. There is no second zoom
+                // implementation: this is the only entry point difference.
                 Image(
                     bitmap = previewBmp.asImageBitmap(),
                     contentDescription = stringResource(R.string.preview_desc_result),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(420.dp),
+                        .height(420.dp)
+                        .clickable(
+                            onClickLabel = stringResource(R.string.preview_tap_for_detail),
+                        ) { viewModel.startInspectPreview() },
                     contentScale = ContentScale.Fit,
+                )
+                Text(
+                    stringResource(R.string.preview_tap_for_detail),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
                 Text(
@@ -332,12 +348,18 @@ fun EditorScreen(
 }
 
 /**
- * P10.0: the pre-export full-screen check.
+ * The full-screen, zoomable view of the stitched result.
  *
- * Export used to open the SAF picker directly, so the composed image was never shown
- * at a size where a wrong seam could be seen -- and a saved bad stitch is not
- * undoable. This screen shows the result at up to [MAX_ZOOM] and asks for explicit
- * confirmation before the picker opens.
+ * TWO entry points, ONE implementation (P10.0, extended in P11):
+ *  - [PreviewPurpose.EXPORT] -- the Export button. Shows "Confirm & Export", which
+ *    opens the SAF picker. Export never goes straight to the picker because a wrong
+ *    seam saved to the gallery is not undoable.
+ *  - [PreviewPurpose.INSPECT] -- tapping the thumbnail. Shows a single "Close"
+ *    button: the user came to look, not to save, so offering export here would be
+ *    misleading.
+ *
+ * Only the footer differs; zoom, panning and the image itself are the same code
+ * path, so there is exactly one zoomable image component in the app.
  *
  * Zoom is deliberately a discrete scale plus scroll position rather than a gesture
  * transform: the hint tells the user to zoom in and LOOK, and a pan/zoom transform
@@ -347,10 +369,36 @@ fun EditorScreen(
 private fun ExportPreviewScreen(
     stitched: dev.longshot.core.Stitched,
     preview: Bitmap?,
+    mode: PreviewPurpose,
     onConfirm: () -> Unit,
-    onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     var zoom by remember { mutableFloatStateOf(1f) }
+    // System back must CLOSE this view, not leave the activity: the user is inside a
+    // full-screen overlay of the editor, so back at this level means "go back to the
+    // editor". Registered before any child handlers so it always applies here.
+    androidx.activity.compose.BackHandler(enabled = true) { onClose() }
+
+    // Hide the system bars while this view is open so the image gets the whole
+    // viewport, and PUT THEM BACK on exit -- leaving them hidden would break the
+    // editor's layout the moment the user closes the preview. Scoped in a
+    // DisposableEffect so it is restored even on rotation or an unexpected exit.
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(view) {
+        val window = (view.context as? android.app.Activity)?.window
+        val controller = window?.let {
+            androidx.core.view.WindowCompat.getInsetsController(it, view)
+        }
+        controller?.let {
+            it.systemBarsBehavior =
+                androidx.core.view.WindowInsetsControllerCompat
+                    .BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            it.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            controller?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+    }
 
     androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -407,18 +455,28 @@ private fun ExportPreviewScreen(
                 }
             }
 
-            androidx.compose.foundation.layout.Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                androidx.compose.material3.OutlinedButton(
-                    onClick = onBack,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                ) { Text(stringResource(R.string.export_preview_back)) }
+            // Mode decides the footer, and ONLY the footer. In INSPECT there is no
+            // export to confirm, so offering "Confirm & Export" would be a lie; the
+            // whole point of entering from the thumbnail is to look and leave.
+            if (mode == PreviewPurpose.EXPORT) {
+                androidx.compose.foundation.layout.Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = onClose,
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) { Text(stringResource(R.string.export_preview_back)) }
+                    Button(
+                        onClick = onConfirm,
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) { Text(stringResource(R.string.export_preview_confirm)) }
+                }
+            } else {
                 Button(
-                    onClick = onConfirm,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                ) { Text(stringResource(R.string.export_preview_confirm)) }
+                    onClick = onClose,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                ) { Text(stringResource(R.string.action_close)) }
             }
         }
     }

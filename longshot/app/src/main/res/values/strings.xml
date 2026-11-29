@@ -86,6 +86,8 @@
     <string name="export_preview_hint">Please zoom in to check the seams before saving.</string>
     <string name="export_preview_confirm">Confirm &amp; Export</string>
     <string name="export_preview_back">Back</string>
+    <string name="preview_tap_for_detail">Tap to view full detail</string>
+    <string name="action_close">Close</string>
     <string name="export_preview_zoom_in">Zoom in</string>
     <string name="export_preview_zoom_out">Zoom out</string>
     <string name="export_preview_reset_zoom">Fit to screen</string>
