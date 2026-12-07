@@ -17,10 +17,8 @@ import dev.longshot.core.policy.PolicyPage
 import dev.longshot.core.policy.PolicyResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -51,19 +49,35 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])   // Robolectric's newest stable android-all; the app's logic is API-agnostic
 class EditorFlowE2ETest {
 
-    // ONE scheduler for both sources of work: the test body and viewModelScope.
-    // `runTest` would otherwise build its own scheduler, and advanceUntilIdle()
-    // would then never run the coroutines load() launched -- the test would pass
-    // while asserting on a state that never advanced.
-    private val scheduler = TestCoroutineScheduler()
-    private val dispatcher = StandardTestDispatcher(scheduler)
+    // viewModelScope launches on Dispatchers.Main, so it is redirected to an
+    // unconfined test dispatcher: `load()` starts synchronously instead of waiting
+    // for a looper tick that never comes in a unit test.
+    //
+    // `advanceUntilIdle` is NOT enough here and deliberately unused: the ViewModel
+    // then hops onto `Dispatchers.Default` for the actual stitching, which is a real
+    // thread pool no test scheduler can drive. The tests therefore await the STATE
+    // they expect, which is both correct and honest about what is asynchronous.
+    private val dispatcher = UnconfinedTestDispatcher()
 
     @Before
     fun setUp() {
-        // viewModelScope launches on Dispatchers.Main. Under Robolectric the main
-        // looper exists, but a test dispatcher gives deterministic ordering: nothing
-        // runs until the test advances it.
         Dispatchers.setMain(dispatcher)
+    }
+
+    /** Spins until [predicate] holds, or fails with the state that was seen. */
+    private fun EditorViewModel.awaitState(
+        millis: Long = 15_000,
+        describe: String,
+        predicate: (EditorState) -> Boolean,
+    ): EditorState {
+        val deadline = System.nanoTime() + millis * 1_000_000
+        var seen = state.value
+        while (System.nanoTime() < deadline) {
+            seen = state.value
+            if (predicate(seen)) return seen
+            Thread.sleep(10)
+        }
+        throw AssertionError("timed out waiting for: $describe; last state=$seen")
     }
 
     @After
@@ -131,14 +145,15 @@ class EditorFlowE2ETest {
     // ============================================== 1. Picker -> Editor (load)
 
     @Test
-    fun `pick 3 screens - the real view model reaches a healthy exportable state`() = runTest(scheduler) {
+    fun `pick 3 screens - the real view model reaches a healthy exportable state`() {
         val vm = EditorViewModel()
 
         vm.load(screens(3), topInsetPx = 0)
-        // load() launches on viewModelScope; advance until it settles.
-        scheduler.advanceUntilIdle()
-
-        val state = vm.state.value
+        // The stitch runs on Dispatchers.Default, so wait for the RESULT rather
+        // than advancing a scheduler that cannot see that pool.
+        val state = vm.awaitState("3 screens loaded and stitched") {
+            it.screens.size == 3 && it.result != null && !it.busy
+        }
         assertEquals("three screens kept", 3, state.screens.size)
         assertFalse("3 of 5 is under the cap", state.atCap)
         assertNull("nothing dropped", state.truncationNotice)
@@ -147,16 +162,15 @@ class EditorFlowE2ETest {
     }
 
     @Test
-    fun `reverse pick order is reordered chronologically by the real view model`() = runTest(scheduler) {
+    fun `reverse pick order is reordered chronologically by the real view model`() {
         val vm = EditorViewModel()
         // Build three screens then hand them over newest-first: the model must sort.
         val ordered = screens(3)
         val reversed = ordered.reversed()
 
         vm.load(reversed, topInsetPx = 0)
-        scheduler.advanceUntilIdle()
-
-        val ids = vm.state.value.screens.map { it.id }
+        val ids = vm.awaitState("screens sorted") { it.screens.size == 3 && it.result != null }
+            .screens.map { it.id }
         assertEquals(
             "the model must sort by timestamp, not by the array it was given",
             listOf("shot0", "shot1", "shot2"),
@@ -165,14 +179,14 @@ class EditorFlowE2ETest {
     }
 
     @Test
-    fun `six picks keep the earliest five and report the drop`() = runTest(scheduler) {
+    fun `six picks keep the earliest five and report the drop`() {
         val vm = EditorViewModel()
         val seven = screens(7)
 
         vm.load(seven, topInsetPx = 0)
-        scheduler.advanceUntilIdle()
-
-        val state = vm.state.value
+        val state = vm.awaitState("cap applied") {
+            it.screens.isNotEmpty() && it.result != null && !it.busy
+        }
         assertEquals("capped at 5", 5, state.screens.size)
         assertTrue("5 is at the cap", state.atCap)
         assertEquals(
@@ -188,10 +202,10 @@ class EditorFlowE2ETest {
     // ============================================ 2. Preview -> Export state
 
     @Test
-    fun `export preview opens, confirms, and clears on the REAL state`() = runTest(scheduler) {
+    fun `export preview opens, confirms, and clears on the REAL state`() {
         val vm = EditorViewModel()
         vm.load(screens(3), topInsetPx = 0)
-        scheduler.advanceUntilIdle()
+        vm.awaitState("settled") { it.result != null && !it.busy }
         assertFalse("preconditions: exportable", vm.state.value.exportBlocked)
 
         // Open the preview from Export.
@@ -210,10 +224,10 @@ class EditorFlowE2ETest {
     }
 
     @Test
-    fun `inspecting from the thumbnail never turns into an export`() = runTest(scheduler) {
+    fun `inspecting from the thumbnail never turns into an export`() {
         val vm = EditorViewModel()
         vm.load(screens(3), topInsetPx = 0)
-        scheduler.advanceUntilIdle()
+        vm.awaitState("settled") { it.result != null && !it.busy }
 
         vm.startInspectPreview()
         assertEquals(PreviewPurpose.INSPECT, vm.state.value.preview)
@@ -229,7 +243,7 @@ class EditorFlowE2ETest {
     }
 
     @Test
-    fun `a blocked seam keeps export closed through the real view model`() = runTest(scheduler) {
+    fun `a blocked seam keeps export closed through the real view model`() {
         // Two DIFFERENT pages: unrelated content, so the matcher must refuse and the
         // seam dialog must fire. This drives the real recompute() path end to end.
         val unrelated = listOf(
@@ -238,7 +252,7 @@ class EditorFlowE2ETest {
         )
         val vm = EditorViewModel()
         vm.load(unrelated, topInsetPx = 0)
-        scheduler.advanceUntilIdle()
+        vm.awaitState("settled") { it.result != null && !it.busy }
 
         val state = vm.state.value
         if (state.seamUnresolved) {
@@ -267,7 +281,7 @@ class EditorFlowE2ETest {
     // ================================================ 3. Policy gate decisions
 
     @Test
-    fun `an unavailable checker needs one confirmation on the real state`() = runTest(scheduler) {
+    fun `an unavailable checker needs one confirmation on the real state`() {
         // The app's own gate: Noop + a checker that is not bundled -> Unavailable.
         val decision = ContentPolicyGate(
             policies = listOf(NoopContentPolicy(), MissingCheckerPolicy("c", "not_bundled")),
@@ -277,7 +291,7 @@ class EditorFlowE2ETest {
 
         val vm = EditorViewModel()
         vm.load(screens(3), topInsetPx = 0)
-        scheduler.advanceUntilIdle()
+        vm.awaitState("settled") { it.result != null && !it.busy }
 
         // The real ViewModel evaluated the same gate during recompute().
         val state = vm.state.value
@@ -295,10 +309,10 @@ class EditorFlowE2ETest {
     // ================================================= 4. Session reset
 
     @Test
-    fun `resetSession clears every field including the preview`() = runTest(scheduler) {
+    fun `resetSession clears every field including the preview`() {
         val vm = EditorViewModel()
         vm.load(screens(3), topInsetPx = 0)
-        scheduler.advanceUntilIdle()
+        vm.awaitState("settled") { it.result != null && !it.busy }
         vm.startExportPreview()
         assertNotNull(vm.state.value.result)
         assertEquals(PreviewPurpose.EXPORT, vm.state.value.preview)
