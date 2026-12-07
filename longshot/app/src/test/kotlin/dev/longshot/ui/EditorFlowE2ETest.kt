@@ -66,8 +66,8 @@ class EditorFlowE2ETest {
 
     /** Spins until [predicate] holds, or fails with the state that was seen. */
     private fun EditorViewModel.awaitState(
-        millis: Long = 15_000,
         describe: String,
+        millis: Long = 15_000,
         predicate: (EditorState) -> Boolean,
     ): EditorState {
         val deadline = System.nanoTime() + millis * 1_000_000
@@ -283,9 +283,11 @@ class EditorFlowE2ETest {
     @Test
     fun `an unavailable checker needs one confirmation on the real state`() {
         // The app's own gate: Noop + a checker that is not bundled -> Unavailable.
-        val decision = ContentPolicyGate(
-            policies = listOf(NoopContentPolicy(), MissingCheckerPolicy("c", "not_bundled")),
-        ).evaluate(PolicyPage(sourceCount = 3, truncated = false))
+        val decision = kotlinx.coroutines.runBlocking {
+            ContentPolicyGate(
+                policies = listOf(NoopContentPolicy(), MissingCheckerPolicy("c", "not_bundled")),
+            ).evaluate(PolicyPage(sourceCount = 3, truncated = false))
+        }
         assertTrue("fail-open", decision.allowed)
         assertTrue(decision.results.any { it.second is PolicyResult.Unavailable })
 
