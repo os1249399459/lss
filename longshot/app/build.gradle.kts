@@ -116,6 +116,16 @@ android {
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}")
     }
+
+    // Robolectric runs Android classes on the JVM. It needs the compiled resources
+    // (for @StringRes lookups through a real Context) and the merged manifest (for
+    // the Activity/Application it instantiates), so both must be on its classpath.
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+        }
+    }
 }
 
 dependencies {
@@ -140,8 +150,22 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     // Unit tests for the pure-JVM parts of the app module (string parity, seam
-    // dialog triggers). No Robolectric, no emulator: they read res/ XML directly.
+    // dialog triggers). No emulator: they read res/ XML directly.
     testImplementation("junit:junit:4.13.2")
+
+    // Robolectric lets the REAL EditorViewModel run on the JVM: it supplies
+    // android.graphics.Bitmap, android.util.Log, the lifecycle ViewModel and the
+    // merged resources, without an emulator or a device. This is what removes the
+    // "copied arithmetic" weakness from the flow tests.
+    //
+    // 4.16.1 is the newest 4.x line and supports SDK 36 / JDK 21. The arch and
+    // androidx.test artifacts are what Robolectric needs to build an Activity and
+    // read compiled resources.
+    testImplementation("org.robolectric:robolectric:4.16.1")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("androidx.test.ext:junit:1.2.1")
+    testImplementation("androidx.arch.core:core-testing:2.2.0")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
 }
 
 // The existing CI pipeline runs exactly one Gradle command: `assembleDebug`.

@@ -310,7 +310,7 @@ fun EditorScreen(
                     label = if (s.removedForUi) {
                         stringResource(
                             R.string.screen_removed,
-                            s.id.removeSuffix("#removed"),
+                            s.id.removeSuffix(ScreenListRow.REMOVED_SUFFIX),
                         )
                     } else s.id,
                     usedRows = s.usedRows,

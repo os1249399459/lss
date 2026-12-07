@@ -33,4 +33,16 @@ data class EditableScreen(
 
     /** Records a user edit. The range is no longer eligible for auto-detection. */
     fun withRange(range: KeepRange): EditableScreen = copy(keep = range, userEdited = true)
+
+    /**
+     * The bitmap-free view of this screen, for [EditorState].
+     *
+     * The state must not hold a Bitmap: that would drag `android.graphics` into a
+     * file the UI logic is meant to be testable without.
+     */
+    fun toRow(): ScreenListRow = ScreenListRow(
+        id = id,
+        usedRows = usedRows,
+        userEdited = userEdited,
+    )
 }

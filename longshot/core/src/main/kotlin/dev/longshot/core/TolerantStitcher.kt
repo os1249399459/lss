@@ -165,7 +165,12 @@ class TolerantStitcher(private val cfg: CoreConfig = CoreConfig()) {
         forceTruncated: Boolean = false,
         markerText: String = "TRUNCATED AT $maxScreens SCREENS",
     ): TolerantResult {
-        require(frames.isNotEmpty()) { "no frames" }
+        // A one-frame "stitch" is a re-encode pretending to be a stitcher: with no
+        // pair there is no seam to align, and returning the frame unchanged lets a
+        // caller mistake it for a successful multi-screen composition. The product
+        // rule is at least two screenshots, so the engine enforces it rather than
+        // trusting every caller to have checked.
+        require(frames.size >= 2) { "Need at least 2 frames to stitch" }
         require(ranges.size == frames.size) {
             "need one keep range per frame: ${ranges.size} ranges for ${frames.size} frames"
         }
