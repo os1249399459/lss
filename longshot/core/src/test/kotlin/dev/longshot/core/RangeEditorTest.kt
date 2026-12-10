@@ -55,13 +55,19 @@ class RangeEditorTest {
         val ed = RangeEditor(f)
         ed.recompute()
 
-        // Keep only the top 300 rows of screen 2: the rows it shares with screen 1
-        // (its bottom) are gone. The FIRST broken pair is the one that reads the
-        // cropped screen's bottom, which is pair 2 (screen 1 -> screen 2), not pair 1.
+        // Keep only the top 300 rows of the MIDDLE screen: the rows it shares with
+        // its neighbours (its bottom) are gone, so BOTH pairs that read it break.
+        //
+        // The first broken pair is therefore pair 1, not pair 2. This expectation
+        // changed when SuspectedMissingScreen was added to `cropBreaksOverlap`:
+        // before that, pair 1 classified as SuspectedMissingScreen and was silently
+        // ignored while pair 2 happened to land on OverlapTooSmall, so the UI was
+        // pointed at the second pair. Pair 1 genuinely reads the cropped screen's
+        // bottom and genuinely cannot be stitched, so 1 is the truthful answer.
         assertTrue(ed.setRange(1, KeepRange(top = 0, bottom = H - 300)))
         val after = ed.recompute()
         assertTrue("the UI must be told the crop broke the seam", after.cropBreaksOverlap)
-        assertEquals(2, after.firstBrokenScreen)
+        assertEquals("the first pair that reads the cropped screen breaks first", 1, after.firstBrokenScreen)
         assertTrue(
             after.result.pairs.any {
                 it.status == PairStatus.RangesLeaveNoOverlap ||
@@ -69,6 +75,42 @@ class RangeEditorTest {
                     it.status == PairStatus.Unreliable ||
                     it.status == PairStatus.SuspectedMissingScreen
             },
+        )
+    }
+
+    @Test
+    fun `a suspected missing screen also blocks the stitch`() {
+        // Regression for a real gap: `cropBreaksOverlap` used to check only
+        // RangesLeaveNoOverlap and OverlapTooSmall. When a crop leaves no usable
+        // overlap the matcher classifies the pair as SuspectedMissingScreen -- "a
+        // screen may be missing" -- and the UI was told nothing was wrong, so the
+        // broken seam could be exported.
+        val f = frames(intArrayOf(400, 400))
+        val ed = RangeEditor(f)
+        ed.recompute()
+
+        // Keep only the top 100 rows: NO strip of overlap survives, so BOTH pairs
+        // classify as SuspectedMissingScreen and neither lands on OverlapTooSmall.
+        // That matters -- with a 300-row crop the other pair is OverlapTooSmall,
+        // which already set cropBreaksOverlap and would have made this test pass
+        // even with the bug present. Verified by reverting the fix: that weaker
+        // fixture kept the flag true, so it guarded nothing.
+        assertTrue(ed.setRange(1, KeepRange(top = 0, bottom = H - 100)))
+        val after = ed.recompute()
+
+        val statuses = after.result.pairs.map { it.status }
+        assertTrue(
+            "the fixture must produce ONLY SuspectedMissingScreen, or this " +
+                "regression test cannot detect the bug; got $statuses",
+            statuses.isNotEmpty() && statuses.all { it == PairStatus.SuspectedMissingScreen },
+        )
+        assertTrue(
+            "SuspectedMissingScreen must block the export",
+            after.cropBreaksOverlap,
+        )
+        assertNotNull(
+            "the UI needs a screen index to point at",
+            after.firstBrokenScreen,
         )
     }
 

@@ -182,9 +182,9 @@ EditorScreen: blocking seam dialog / full-screen preview / export gate
 
 | Suite | Location | Count | Proves |
 |---|---|---|---|
-| `core` | `core/src/test/kotlin/` | 180 | Algorithms, geometry, ordering, budget, chrome, policy |
+| `core` | `core/src/test/kotlin/` | 183 | Algorithms, geometry, ordering, budget, chrome, policy |
 | `app` | `app/src/test/kotlin/` | 31 | Real `EditorViewModel` under Robolectric, string parity, state purity |
-| **Total** | — | **211** | Gated on every CI run |
+| **Total** | — | **214** (3 skipped by design) | Gated on every CI run |
 
 Notable guards: `FormalEdgeCaseTest` (hint invariance over a dense grid, undefined-domain, blank-platform, truncation burn-in), `EditorStatePurityTest` (asserts no `android.*` in the state files), `StringResourceParityTest` (EN/ZH key + placeholder parity).
 
@@ -202,7 +202,8 @@ consensus is wrong by construction.
 | `core/ChromeDetector.kt` | Measurement uses pinned row difference **plus** horizontal edge density; bar top = highest structured row in the static run | **done** |
 | `core/LongComposer.kt` | `compose(..., chromePerFrame: List<Chrome>)` overload: first frame keeps top / cuts own bottom, middle frames cut own top+bottom, last frame keeps bottom when untruncated | **done** |
 | `core/PostSession.kt` | Threads the per-frame list, matching skips `minOf(prev,next)` bottom, falls back to consensus when the edge pass finds nothing | **done** |
-| `core/RangeEditor.kt` | Editor path keeps the consensus measurement (structureless reply boxes are handled correctly there) | unchanged |
+| `core/RangeEditor.kt` | Editor path keeps the consensus measurement (structureless reply boxes are handled correctly there) | **done** |
+| `core/RangeEditor.kt` | `cropBreaksOverlap` now also honours `SuspectedMissingScreen`, so a crop that leaves no overlap blocks the export instead of shipping a seam with a hole | **done** |
 | `core/ChromeDetectorTest.kt` | 120 static bar, blank post, no-chrome, paragraph-gap cases; dynamic 180/80 recorded as `@Ignore` | **done** |
 
 ### Known limitation — why it is `@Experimental`

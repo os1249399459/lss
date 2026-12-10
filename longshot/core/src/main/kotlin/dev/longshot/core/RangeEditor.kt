@@ -156,8 +156,21 @@ class RangeEditor(
         val pairs = result.pairs.mapIndexed { i, p ->
             p.copy(index = order.getOrElse(i + 1) { p.index })
         }
+        // All three mean "this pair has no usable overlap any more", and all three
+        // must block the stitch:
+        //   RangesLeaveNoOverlap  -- the user's ranges removed the shared rows
+        //   OverlapTooSmall       -- a strip remains, too thin to crop on safely
+        //   SuspectedMissingScreen-- nothing in the legal range matched at all
+        //
+        // Omitting the third was a real gap: after a crop that leaves no overlap the
+        // matcher reports "a screen may be missing" rather than "ranges leave no
+        // overlap", so the UI was told nothing was wrong and the seam silently
+        // shipped. Measured on the synthetic fixture: the cropped pair classified as
+        // SuspectedMissingScreen and cropBreaksOverlap stayed false.
         val broken = pairs.filter {
-            it.status == PairStatus.RangesLeaveNoOverlap || it.status == PairStatus.OverlapTooSmall
+            it.status == PairStatus.RangesLeaveNoOverlap ||
+                it.status == PairStatus.OverlapTooSmall ||
+                it.status == PairStatus.SuspectedMissingScreen
         }
         return EditResult(
             result = result.copy(pairs = pairs, stitched = withChrome),

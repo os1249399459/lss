@@ -5,6 +5,65 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] — 2026-12-11
+
+Per-frame chrome measurement, an edge-density bar detector, and the editor seam
+fix. **214 tests pass, 0 fail** (183 in `core`, 31 in `app`), 3 skipped by design.
+
+### Core — per-frame chrome
+
+- **`ChromeDetector.detectPerFrame()`** returns one `Chrome` per frame instead of a
+  session-wide consensus, because the X global nav bar hides while scrolling: one
+  capture may carry reply box + nav, the next the reply box alone. A single value
+  is wrong by construction — it over-crops the short frame or under-crops the tall
+  one, and an under-crop duplicates the bar into every seam.
+- **Edge-density bar detection.** Bar rows are found by summing horizontal luma
+  gradients per row in addition to the pinned-row difference. The nav bar appears
+  in only one frame, so it is not "pinned" and the old signal could not see it at
+  all; its icons and separator rules do carry edge energy, while a paragraph blank
+  carries none. The bar's top is the highest structured row in the static run, so
+  adjacent page paper is not absorbed.
+- **`LongComposer` gained a `List<Chrome>` overload.** First frame keeps its top
+  and cuts its own bottom; middle frames cut their own top and bottom; the last
+  frame of an untruncated run keeps its bottom. `PostSession` threads the list and
+  matches on the *narrower* of each pair's bottoms, so the band being compared is
+  bar-free on both sides.
+- **Consensus fallback.** When the edge pass finds no bar but the pinned pass
+  does, `PostSession` adopts the consensus value — a plain, structureless reply
+  box is exactly that case.
+
+### Fixed
+
+- **Editor crop no longer silently ships a broken seam.** `RangeEditor`'s
+  `cropBreaksOverlap` checked `RangesLeaveNoOverlap` and `OverlapTooSmall` but not
+  `SuspectedMissingScreen`. When a crop leaves no usable overlap the matcher
+  reports "a screen may be missing", so the flag stayed false and the export went
+  ahead with a hole in it. All three states now block.
+- `firstBrokenScreen` now points at the pair that actually breaks first (the one
+  reading the cropped screen's bottom) rather than at a later pair that happened
+  to classify differently.
+
+### Known limitation — documented, not papered over
+
+- **Dynamic nav-bar height cannot be measured from pixels.** A bar's flat opening
+  rows and a paragraph's blank gap are pixel-identical: measured, 12 blank rows
+  flush above the reply box were absorbed into it (92 rows reported where the bar
+  was 80). Dither does not separate them either — the gap's edge energy lands at
+  409 against a bar-interior threshold of 3349. `detectPerFrame` is therefore
+  marked **`@ExperimentalChromeDetection`**, the dynamic case is recorded as an
+  `@Ignore`d test rather than a faked pass, and the fix is deferred to semantic UI
+  data (an `AccessibilityService` node tree). No further thresholds were added.
+
+### Engineering
+
+- **214 passing tests** (183 `core` + 31 `app`), 3 skipped, gating every CI run.
+- **Negative controls on the new tests.** The edit-blocking regression test asserts
+  that its fixture produces *only* `SuspectedMissingScreen`; with the fix reverted
+  it fails, which a weaker fixture did not do.
+- Fixture complexity added solely to force the dynamic-bar case was removed; one
+  realism fix was kept (bar structure on every row, amplitude below text level).
+
+[1.1.0]: https://github.com/os1249399459/lss/releases/tag/v1.1.0
 ## [1.0.0] — 2026-11-29
 
 First production release. Stitches 2–5 consecutive screenshots of a single
