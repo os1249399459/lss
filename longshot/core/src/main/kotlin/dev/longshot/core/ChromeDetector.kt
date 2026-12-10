@@ -101,6 +101,21 @@ object ChromeDetector {
      *
      * A simple pinned-only reply box is measured correctly; the error appears only
      * when a blank gap happens to sit flush against the bar.
+     *
+     * ## Not wired to production
+     *
+     * The edge-density measurement was developed against a synthetic fixture that
+     * is light-background with high-contrast glyphs. Real X in dark mode is the
+     * opposite: the bottom bar is near-black with low-contrast icons, so its edge
+     * energy is far weaker than the fixture's and the bar goes undetected. Verified
+     * on a physical device against a real post: the nav bar AND the reply box both
+     * survived into the stitched output.
+     *
+     * `PostSession` therefore uses the consensus [detect], which keys on "rows
+     * identical between frames" -- a dark bar satisfies that just as well as a
+     * light one. Wiring this function in requires either semantic UI data (an
+     * AccessibilityService node tree) or an edge threshold calibrated on real dark
+     * captures.
      */
     @ExperimentalChromeDetection
     fun detectPerFrame(

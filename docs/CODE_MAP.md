@@ -190,47 +190,61 @@ Notable guards: `FormalEdgeCaseTest` (hint invariance over a dense grid, undefin
 
 ---
 
-## 5. Task B — per-frame chrome: shipped as experimental, handed to Accessibility
+## 5. Task B — per-frame chrome: NOT in production, isolated as experimental
 
-The X nav bar hides while scrolling, so a frame's bottom inset genuinely varies
-(reply box alone on one capture, reply box + nav on the next). Session-wide
-consensus is wrong by construction.
+The X nav bar hides while scrolling, so a frame's bottom inset genuinely varies.
+That is a real problem — but the pixel heuristic built for it does not work on
+real captures, so **`PostSession` measures chrome once for the session**.
 
-| File | Change | State |
+| File | What it does now | State |
 |---|---|---|
-| `core/ChromeDetector.kt` | `detectPerFrame() → List<Chrome>`, marked `@ExperimentalChromeDetection`; `detect()` kept for back-compat | **done** |
-| `core/ChromeDetector.kt` | Measurement uses pinned row difference **plus** horizontal edge density; bar top = highest structured row in the static run | **done** |
-| `core/LongComposer.kt` | `compose(..., chromePerFrame: List<Chrome>)` overload: first frame keeps top / cuts own bottom, middle frames cut own top+bottom, last frame keeps bottom when untruncated | **done** |
-| `core/PostSession.kt` | Threads the per-frame list, matching skips `minOf(prev,next)` bottom, falls back to consensus when the edge pass finds nothing | **done** |
-| `core/RangeEditor.kt` | Editor path keeps the consensus measurement (structureless reply boxes are handled correctly there) | **done** |
-| `core/RangeEditor.kt` | `cropBreaksOverlap` now also honours `SuspectedMissingScreen`, so a crop that leaves no overlap blocks the export instead of shipping a seam with a hole | **done** |
-| `core/ChromeDetectorTest.kt` | 120 static bar, blank post, no-chrome, paragraph-gap cases; dynamic 180/80 recorded as `@Ignore` | **done** |
+| `core/PostSession.kt` | Calls **`ChromeDetector.detect()`** (consensus, pinned rows). The per-frame list is filled with that one value so the `LongComposer` overload and the `SessionResult` shape stay usable | **consensus — production** |
+| `core/ChromeDetector.kt` | `detectPerFrame()` measures each frame by pinned rows **plus** horizontal edge density | **`@ExperimentalChromeDetection` — not wired** |
+| `core/LongComposer.kt` | `compose(..., chromePerFrame: List<Chrome>)` overload exists and is used, fed uniform values | available, not per-frame |
+| `core/RangeEditor.kt` | Consensus measurement, plus `cropBreaksOverlap` honouring `SuspectedMissingScreen` | **production** |
+| `core/ChromeDetectorTest.kt` | 120 static bar, blank post, no-chrome, paragraph-gap; dynamic 180/80 recorded as `@Ignore` | done |
 
-### Known limitation — why it is `@Experimental`
+### Why it was pulled from production
 
-A bar's flat opening rows and a paragraph's blank gap are **pixel-identical**.
-Measured: 12 blank rows flush above the reply box were absorbed into it (92 rows
-reported where the bar was 80). Dithering the gap does not separate them — its edge
-energy lands at 409 against a bar-interior threshold of 3349.
+**Verified on a physical device** (Redmi K30S Ultra / LineageOS 23.2, real X post
+in dark mode): after picking three screenshots, both the bottom nav bar and the
+"只有部分账号可以回复" reply box **survived into the stitched output**.
 
-**This cannot be fixed with a better threshold.** The correct fix is semantic UI
-data: an `AccessibilityService` node tree that says which screen region is UI. Until
-then, per-frame heights are best-effort and the shipping path falls back to the
-consensus measurement when the edge pass detects nothing.
+Root cause is a fixture/reality mismatch, not a tuning miss:
+
+| | Synthetic fixture | Real X, dark mode |
+|---|---|---|
+| Background | light | near-black |
+| Bar icons | high contrast | low contrast |
+| Edge energy in bar | strong | weak |
+
+The edge threshold was calibrated on the left column. On the right column the bar
+looks like page paper, so it is never detected.
+
+The consensus pass keys on "rows identical between frames", which a dark bar
+satisfies exactly as well as a light one — which is why v1.0.0 worked.
+
+### What is needed to finish it
+
+Either semantic UI data (an `AccessibilityService` node tree saying which region
+is UI) or an edge threshold calibrated on real dark-mode captures. Neither is a
+threshold tweak; both need on-device capture data the project does not yet have.
+
+Two further limits remain regardless, both measured:
+
+- A bar's flat opening rows and a paragraph's blank gap are pixel-identical (12
+  blank rows flush above the reply box read as part of it: 92 rows for an 80-row
+  bar). Dither raises the gap's edge energy only to 409 against a threshold of 3349.
+- `PostSession` and `RangeEditor` are **two** compose paths; any future chrome
+  change must keep both consistent.
 
 ### Fixture complexity removed
 
-Two fixture changes were attempted for the 180/80 case and **deleted**:
-
 | Removed | Why |
 |---|---|
-| `navBarRows` parameter + `navBarValue()` | Existed only to force the 180/80 case; that case is formally deferred to semantic UI work |
-| Anti-aliased glyph text + rewritten line/gap cursor | Changed page layout enough to break unrelated match tests (2px-scale and crop-seam); realism gain did not justify the churn |
+| `navBarRows` parameter + `navBarValue()` | Existed only to force the 180/80 case, now formally deferred |
+| Anti-aliased glyph text + rewritten line/gap cursor | Changed page layout enough to break unrelated match tests (2px scale, crop seam) |
 
-One realism fix was **kept**, and only one: the pinned bottom bar now carries
-structure on every row (it previously opened with 6 perfectly flat rows, which left
-the bar boundary unmeasurable). Its amplitude stays below text level on purpose — a
-bar that out-edges body text poisons the detector's text-level quartile.
-
-Reminder: `PostSession` and `RangeEditor` are **two** compose paths. Chrome handling
-must stay consistent across both.
+One realism fix was kept: the pinned bottom bar carries structure on every row
+(previously it opened with 6 perfectly flat rows), with amplitude kept below text
+level so it cannot poison the detector's text-level quartile.

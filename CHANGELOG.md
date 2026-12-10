@@ -7,30 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.1.0] — 2026-12-11
 
-Per-frame chrome measurement, an edge-density bar detector, and the editor seam
-fix. **214 tests pass, 0 fail** (183 in `core`, 31 in `app`), 3 skipped by design.
+An editor seam fix and a substantially larger test suite. **214 tests pass, 0 fail**
+(183 in `core`, 31 in `app`), 3 skipped by design.
 
-### Core — per-frame chrome
+### Fixed
 
-- **`ChromeDetector.detectPerFrame()`** returns one `Chrome` per frame instead of a
-  session-wide consensus, because the X global nav bar hides while scrolling: one
-  capture may carry reply box + nav, the next the reply box alone. A single value
-  is wrong by construction — it over-crops the short frame or under-crops the tall
-  one, and an under-crop duplicates the bar into every seam.
-- **Edge-density bar detection.** Bar rows are found by summing horizontal luma
-  gradients per row in addition to the pinned-row difference. The nav bar appears
-  in only one frame, so it is not "pinned" and the old signal could not see it at
-  all; its icons and separator rules do carry edge energy, while a paragraph blank
-  carries none. The bar's top is the highest structured row in the static run, so
-  adjacent page paper is not absorbed.
-- **`LongComposer` gained a `List<Chrome>` overload.** First frame keeps its top
-  and cuts its own bottom; middle frames cut their own top and bottom; the last
-  frame of an untruncated run keeps its bottom. `PostSession` threads the list and
-  matches on the *narrower* of each pair's bottoms, so the band being compared is
-  bar-free on both sides.
-- **Consensus fallback.** When the edge pass finds no bar but the pinned pass
-  does, `PostSession` adopts the consensus value — a plain, structureless reply
-  box is exactly that case.
+- **Editor crop no longer silently ships a broken seam.** `RangeEditor`'s
+  `cropBreaksOverlap` checked `RangesLeaveNoOverlap` and `OverlapTooSmall` but not
+  `SuspectedMissingScreen`. When a crop leaves no usable overlap the matcher
+  reports "a screen may be missing", so the flag stayed false and the export went
+  ahead with a hole in it. All three states now block.
+- `firstBrokenScreen` now points at the pair that actually breaks first (the one
+  reading the cropped screen's bottom) rather than at a later pair that happened
+  to classify differently.
+
+### Attempted and deliberately not shipped
+
+- **Per-frame bottom-bar detection was built, tested, and pulled before release.**
+  X hides its nav bar while scrolling, so a frame's bottom inset genuinely varies,
+  and an edge-density detector (`ChromeDetector.detectPerFrame`) was written for
+  it. On a physical device against a real X post in **dark mode**, both the nav bar
+  and the reply box survived into the stitched output: the detector had been
+  calibrated on a light, high-contrast fixture, while real dark-mode UI is
+  near-black with low-contrast icons. The feature is isolated as
+  `@ExperimentalChromeDetection`, **not wired into `PostSession`**, and production
+  keeps the session-consensus measurement that shipped in v1.0.0 and works.
+- A bar's flat opening rows and a paragraph's blank gap are pixel-identical, so
+  per-frame heights are not solvable from pixels alone: 12 blank rows flush above
+  the reply box read as part of it (92 rows for an 80-row bar), and dithering the
+  gap raises its edge energy only to 409 against a threshold of 3349. Finishing
+  this needs semantic UI data (an `AccessibilityService` node tree) or thresholds
+  calibrated on real dark-mode captures. The dynamic-bar case is recorded as a
+  skipped test documenting the boundary, not a test that pretends to pass.
+
+### Infrastructure
+
+- `LongComposer` gained a `List<Chrome>` overload and `PostSession` fills it with
+  the session measurement, so a future per-frame measurement is a one-line change
+  rather than a signature change.
+- APK artifacts are named `LongShot-v<version>-<type>.apk`; CI resolves the exact
+  filename from Gradle instead of globbing, and resolves the release-notes file per
+  version instead of the hardcoded `RELEASE_NOTES_v1.0.0.md`.
 
 ### Fixed
 

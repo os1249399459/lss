@@ -1,61 +1,54 @@
 # LongShot v1.1.0
 
-Per-frame chrome measurement, and a fix for an editor bug that could export a
-broken seam. **214 tests pass, 0 fail** (183 core + 31 app), 3 skipped by design.
+A correctness release: a seam-gating fix in the editor, plus a substantially
+larger and more honest test suite. **214 tests pass, 0 failed** (183 core + 31
+app), 3 skipped by design.
 
-## What changed
+## What is fixed
 
-**The nav bar is measured per frame, not once per session.**
-X's global bottom bar hides while you scroll, so one screenshot can carry the
-reply box plus the nav bar while the next carries the reply box alone. Measuring
-one height for the whole session is wrong by construction: it over-crops the
-short frame or under-crops the tall one, and an under-crop copies the bar into
-every seam. Each frame is now measured on its own.
+**A crop that removed the overlap can no longer be exported.**
+The editor's seam check knew two of the three ways a pair can lose its overlap,
+but not the third. When a crop left nothing usable, the matcher reported "a screen
+may be missing", the check stayed silent, and the export went ahead with a hole in
+it. All three states now block.
 
-**The bottom bar is found by its structure, not just by "it did not move".**
-Bar rows carry horizontal edge energy — icons, separator rules, a counter — while
-a blank paragraph does not. Adding that signal catches the nav bar, which appears
-in only one frame and is therefore invisible to a "rows identical between frames"
-test.
+The reported "first broken screen" also pointed at the wrong pair. It now names the
+pair that actually breaks — the one reading the cropped screen's bottom.
 
-**Fixed: a crop that removed the overlap could still export.**
-The editor's seam check knew about two of the three ways a pair can lose its
-overlap but not the third. When a crop left nothing usable, the matcher reported
-"a screen may be missing", the check stayed quiet, and the export went ahead with
-a hole in it. All three states now block.
-
-The reported "first broken screen" was also pointing at the wrong pair; it now
-names the pair that actually breaks — the one reading the cropped screen.
-
-## Known limitation, stated plainly
-
-**Dynamic bar height cannot be measured reliably from pixels alone.** A bar's flat
-opening rows and a paragraph's blank gap are pixel-identical. Measured case: 12
-blank rows directly above the reply box were absorbed into it, reporting 92 rows
-where the bar was 80. Adding dither does not separate them either — the gap's edge
-energy lands at 409 against a bar-interior threshold of 3349.
-
-So `detectPerFrame` ships as `@ExperimentalChromeDetection`, the dynamic case is
-kept as a skipped test that documents the boundary rather than a test that pretends
-to pass, and the real fix is deferred to semantic UI data (an
-`AccessibilityService` node tree that says which region is UI). No threshold was
-tuned to hide the gap.
+Both fixes are covered by a regression test with a negative control: with the fix
+reverted the test fails, which a weaker test fixture did not do.
 
 ## Under the hood
 
-- `LongComposer` accepts a `List<Chrome>`; the first frame keeps its top and cuts
-  its own bottom, middle frames cut both, and the last frame of an untruncated run
-  keeps its bottom.
-- Matching skips the *narrower* of each pair's bottoms, so the compared band is
-  bar-free on both sides instead of cutting content from the frame with the shorter
-  bar.
-- When edge detection finds no bar but the pinned test does, the app falls back to
-  that measurement — a plain reply box with no icons is exactly that case.
-- Test fixtures that existed only to force the dynamic-bar case were removed. The
-  new regression test is guarded by a negative control: with the fix reverted it
-  fails, and the weaker fixture it replaced did not.
+- `LongComposer` accepts a per-frame chrome list, and `PostSession` fills it with
+  the session measurement. The shape is in place so a future per-frame
+  measurement is a one-line change rather than a signature change.
+- Matching skips the measured bottom inset per pair, so the compared band is
+  bar-free on both sides.
+- Test fixtures that existed only to force a dynamic-bar case were removed; the
+  synthetic page is smaller and closer to what it models.
+
+## Attempted and deliberately not shipped
+
+**Per-frame bottom-bar detection was built, tested, and pulled before release.**
+X's nav bar hides while scrolling, so a frame's bottom inset genuinely varies, and
+an edge-density detector was written for it. On a physical device against a real X
+post in dark mode, both the nav bar and the reply box survived into the stitched
+output: the detector was calibrated on a light, high-contrast fixture, while real
+dark-mode UI is near-black with low-contrast icons.
+
+Rather than tune a threshold until the synthetic test passed, the feature is
+isolated as `@ExperimentalChromeDetection`, **not wired into the app**, and the
+release falls back to the session-consensus measurement that shipped in v1.0.0 and
+works. Finishing it needs semantic UI data (an `AccessibilityService` node tree) or
+edge detection calibrated on real dark-mode captures — not another threshold.
+
+A bar's flat opening rows and a paragraph's blank gap remain pixel-identical, so
+even with better calibration per-frame heights are not a solved problem from pixels
+alone. The dynamic-bar case is recorded as a skipped test that documents the
+boundary, not a test that pretends to pass.
 
 ## Upgrading
 
-Nothing to do. No permissions were added, no data format changed, and the app still
-runs entirely on-device.
+Nothing to do. No permissions added, no data format change, still entirely
+on-device. The stitched output behaviour is the same as v1.0.0.

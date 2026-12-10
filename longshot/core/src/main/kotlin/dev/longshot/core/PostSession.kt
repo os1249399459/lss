@@ -81,7 +81,6 @@ object PostSession {
      *   Together with [maxScreens] shots that is the only honest evidence that
      *   the cap, not the post, ended the run.
      */
-    @OptIn(ExperimentalChromeDetection::class)
     fun stitch(
         shots: List<Shot>,
         cfg: CoreConfig = CoreConfig(),
@@ -110,60 +109,42 @@ object PostSession {
         val used = shots.take(maxScreens)
         val frames = used.map { it.frame }
 
-        // Chrome is measured PER FRAME before anything is cropped: the reply box
-        // height is not a documented system inset, and the X nav bar hides on
-        // scroll, so the bottom inset genuinely differs between captures.
-        var chromePerFrame = ChromeDetector.detectPerFrame(
-            frames, cfg, declaredTop = declaredTopInsetPx,
-        )
-
-        // FALLBACK to the session-consensus measurement when the per-frame pass
-        // finds nothing but the pinned-difference pass does.
+        // Chrome is measured ONCE for the session, by the pinned-difference pass.
         //
-        // The per-frame pass keys on horizontal edge energy, which a bar drawn as
-        // a flat platen with no icons does not have. That case is not rare: a
-        // plain reply box has almost no internal structure. The consensus pass
-        // keys on "identical rows between frames", which such a bar satisfies
-        // exactly. Taking the better of the two keeps plain bars working while
-        // still allowing genuinely per-frame heights where structure exists.
-        if (chromePerFrame.all { it.bottom == 0 }) {
-            val consensus = ChromeDetector.detect(frames, cfg, declaredTop = declaredTopInsetPx)
-            if (consensus.bottom > 0) {
-                chromePerFrame = chromePerFrame.map { it.copy(bottom = consensus.bottom) }
-            }
-        }
+        // `ChromeDetector.detectPerFrame` (edge density, one height per frame)
+        // exists but is NOT wired in here: on a real X capture in dark mode the
+        // bottom bar is near-black with low-contrast icons, so its horizontal edge
+        // energy is far weaker than the light, high-contrast synthetic fixture the
+        // detector was developed against. Verified on device: the bar and the reply
+        // box both survived into the stitched output. The consensus pass keys on
+        // "rows identical between frames", which a dark bar still satisfies, and it
+        // is what shipped in v1.0.0 and works.
+        //
+        // Restoring per-frame heights needs semantic UI data (an AccessibilityService
+        // node tree) or edge detection tuned for dark themes -- see
+        // @ExperimentalChromeDetection.
+        val chrome = ChromeDetector.detect(frames, cfg, declaredTop = declaredTopInsetPx)
 
-        // A single representative value for callers that only want one (frame 0).
-        val chrome = chromePerFrame.firstOrNull() ?: Chrome.NONE
+        // One entry per frame, all carrying that one measured value. The list shape
+        // is kept so LongComposer's per-frame overload stays usable and so switching
+        // the measurement on later is a one-line change, not a signature change.
+        val chromePerFrame = frames.map { chrome }
         val matcher = OverlapMatcher(cfg)
 
         val matches = ArrayList<Match>(maxScreens - 1)
         for (i in 1 until frames.size) {
-            val prevChrome = chromePerFrame.getOrElse(i - 1) { chrome }
-            val nextChrome = chromePerFrame.getOrElse(i) { chrome }
-            // Skip the SMALLER bottom of the two frames. The bar that sits in both
-            // frames is the one that would corrupt the MAE landscape, and taking
-            // the min guarantees the compared band is bar-free on BOTH sides.
-            // Skipping the larger value could cut real content from the frame
-            // whose bar is shorter.
             matches.add(
                 matcher.match(
                     prev = frames[i - 1],
                     next = frames[i],
-                    // Top is the declared status-bar inset and is the same for
-                    // every frame, so min/max is moot there; the MIN keeps it
-                    // conservative anyway (under-cropping the top is corrected
-                    // when composition re-attaches it).
-                    skipTop = minOf(prevChrome.top, nextChrome.top),
-                    skipBottom = minOf(prevChrome.bottom, nextChrome.bottom),
+                    skipTop = chrome.top,
+                    skipBottom = chrome.bottom,
                 )
             )
         }
 
         val unreliability = matches.any { !it.reliable }
-        val screenRows = frames[0].height -
-            (chromePerFrame.firstOrNull()?.top ?: 0) -
-            (chromePerFrame.firstOrNull()?.bottom ?: 0)
+        val screenRows = frames[0].height - chrome.top - chrome.bottom
         val plan = runCatching {
             Planner.plan(screenRows, cfg, maxScreens = maxScreens)
         }.getOrNull()
