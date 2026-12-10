@@ -62,10 +62,23 @@ jobs:
       - name: Assemble debug APK
         run: gradle --no-daemon --stacktrace assembleDebug
 
+      # The filename comes from app/build.gradle.kts (`LongShot-v<version>-<type>.apk`).
+      # Reading the version from the manifest keeps CI and Gradle in step even if
+      # someone edits only one of them.
+      - name: Resolve the debug APK path
+        id: apk_debug
+        run: |
+          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)
+          # run: steps execute in longshot/, but upload-artifact resolves `path`
+          # against the workspace root -- hence the explicit longshot/ prefix only
+          # in the value handed to the action.
+          echo "path=longshot/app/build/outputs/apk/debug/LongShot-v$VERSION-debug.apk" >> "$GITHUB_OUTPUT"
+          ls -l "app/build/outputs/apk/debug/LongShot-v$VERSION-debug.apk"
+
       - uses: actions/upload-artifact@v4
         with:
           name: longshot-debug
-          path: longshot/app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.apk_debug.outputs.path }}
           if-no-files-found: error
           retention-days: 14
 
@@ -199,9 +212,13 @@ jobs:
 
       - name: Verify the APK is signed
         run: |
-          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -1)
-          if [ -z "$APK" ]; then
-            echo "::error::No release APK was produced."
+          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)
+          APK="app/build/outputs/apk/release/LongShot-v$VERSION-release.apk"
+          # Test the file, not the variable: a literal assignment is never empty,
+          # so the old `[ -z "$APK" ]` guard could not fail.
+          if [ ! -f "$APK" ]; then
+            echo "::error::Expected release APK not produced: $APK"
+            ls -l app/build/outputs/apk/release/ || true
             exit 1
           fi
           echo "APK: $APK"
@@ -218,20 +235,49 @@ jobs:
           rm -f "$RUNNER_TEMP/release.jks"
           echo "Removed temporary keystore."
 
+      # Resolve the release APK path and the matching notes file once, so the
+      # publish step and the artifact step cannot drift apart.
+      #
+      # body_path used to be the literal RELEASE_NOTES_v1.0.0.md, which meant every
+      # future release would have republished 1.0.0's notes. The tag name is the
+      # version (v1.1.0 -> RELEASE_NOTES_v1.1.0.md).
+      - name: Resolve the release APK and notes paths
+        id: apk_release
+        run: |
+          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)
+          # Two bases on purpose: this script runs in longshot/, while the upload
+          # action and action-gh-release resolve their paths against the repo root.
+          APK_LOCAL="app/build/outputs/apk/release/LongShot-v$VERSION-release.apk"
+          APK_ROOT="longshot/$APK_LOCAL"
+          NOTES_LOCAL="../RELEASE_NOTES_v$VERSION.md"
+          NOTES_ROOT="RELEASE_NOTES_v$VERSION.md"
+          if [ ! -f "$APK_LOCAL" ]; then
+            echo "::error::Expected release APK not found: $APK_LOCAL"
+            ls -l app/build/outputs/apk/release/ || true
+            exit 1
+          fi
+          if [ ! -f "$NOTES_LOCAL" ]; then
+            echo "::error::Release notes not found: $NOTES_ROOT"
+            exit 1
+          fi
+          echo "apk=$APK_ROOT" >> "$GITHUB_OUTPUT"
+          echo "notes=$NOTES_ROOT" >> "$GITHUB_OUTPUT"
+          echo "Publishing $APK_ROOT with $NOTES_ROOT"
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           name: LongShot ${{ github.ref_name }}
-          body_path: RELEASE_NOTES_v1.0.0.md
+          body_path: ${{ steps.apk_release.outputs.notes }}
           draft: false
           prerelease: false
-          files: longshot/app/build/outputs/apk/release/*.apk
+          files: ${{ steps.apk_release.outputs.apk }}
           fail_on_unmatched_files: true
 
       - uses: actions/upload-artifact@v4
         with:
           name: longshot-release
-          path: longshot/app/build/outputs/apk/release/*.apk
+          path: ${{ steps.apk_release.outputs.apk }}
           if-no-files-found: error
           retention-days: 30

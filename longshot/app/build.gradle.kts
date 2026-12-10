@@ -15,8 +15,8 @@ android {
         // AccessibilityService.takeScreenshot() was added in Android 11.
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
 
     // ------------------------------------------------------------------ signing
@@ -87,14 +87,21 @@ android {
         }
     }
 
-    // APK filenames carry version + code so downloaded artifacts are
-    // self-describing: longshot-v1.0.0-1-debug.apk / longshot-v1.0.0-1-release.apk
+    // APK filenames are what users see on the Releases page, so they carry the
+    // product name, the version and the build type:
+    //
+    //     LongShot-v1.1.0-release.apk
+    //     LongShot-v1.1.0-debug.apk
+    //
+    // The versionCode is deliberately NOT in the filename: it is a monotonic
+    // integer for the platform, not something a reader needs. It stays in
+    // defaultConfig, which is where the installer reads it from.
     android.applicationVariants.all {
         val v = versionName
-        val c = versionCode
+        val buildType = name
         outputs.all {
             if (this is com.android.build.gradle.internal.api.ApkVariantOutputImpl) {
-                outputFileName = "longshot-v$v-$c-$name.apk"
+                outputFileName = "LongShot-v$v-$buildType.apk"
             }
         }
     }
