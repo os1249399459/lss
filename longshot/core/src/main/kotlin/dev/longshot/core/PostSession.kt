@@ -40,7 +40,16 @@ enum class StopReason {
 data class SessionResult(
     val stitched: Stitched?,
     val matches: List<Match>,
+    /** Chrome of the FIRST frame, kept for callers that want one representative value. */
     val chrome: Chrome,
+    /**
+     * Chrome per frame, in capture order.
+     *
+     * The X bottom bar hides on scroll, so this list is NOT constant: frame 1 may
+     * carry reply-box + nav while frame 2 carries only the reply box. Composition
+     * uses each frame's own entry.
+     */
+    val chromePerFrame: List<Chrome>,
     val plan: CapturePlan?,
     /** True when the 5-screen cap, not the end of the post, stopped the run. */
     val truncated: Boolean,
@@ -72,6 +81,7 @@ object PostSession {
      *   Together with [maxScreens] shots that is the only honest evidence that
      *   the cap, not the post, ended the run.
      */
+    @OptIn(ExperimentalChromeDetection::class)
     fun stitch(
         shots: List<Shot>,
         cfg: CoreConfig = CoreConfig(),
@@ -100,25 +110,60 @@ object PostSession {
         val used = shots.take(maxScreens)
         val frames = used.map { it.frame }
 
-        // Chrome is measured on the session before anything is cropped, because
-        // the reply box height is not any documented system inset.
-        val chrome = ChromeDetector.detect(frames, cfg, declaredTop = declaredTopInsetPx)
+        // Chrome is measured PER FRAME before anything is cropped: the reply box
+        // height is not a documented system inset, and the X nav bar hides on
+        // scroll, so the bottom inset genuinely differs between captures.
+        var chromePerFrame = ChromeDetector.detectPerFrame(
+            frames, cfg, declaredTop = declaredTopInsetPx,
+        )
+
+        // FALLBACK to the session-consensus measurement when the per-frame pass
+        // finds nothing but the pinned-difference pass does.
+        //
+        // The per-frame pass keys on horizontal edge energy, which a bar drawn as
+        // a flat platen with no icons does not have. That case is not rare: a
+        // plain reply box has almost no internal structure. The consensus pass
+        // keys on "identical rows between frames", which such a bar satisfies
+        // exactly. Taking the better of the two keeps plain bars working while
+        // still allowing genuinely per-frame heights where structure exists.
+        if (chromePerFrame.all { it.bottom == 0 }) {
+            val consensus = ChromeDetector.detect(frames, cfg, declaredTop = declaredTopInsetPx)
+            if (consensus.bottom > 0) {
+                chromePerFrame = chromePerFrame.map { it.copy(bottom = consensus.bottom) }
+            }
+        }
+
+        // A single representative value for callers that only want one (frame 0).
+        val chrome = chromePerFrame.firstOrNull() ?: Chrome.NONE
         val matcher = OverlapMatcher(cfg)
 
         val matches = ArrayList<Match>(maxScreens - 1)
         for (i in 1 until frames.size) {
+            val prevChrome = chromePerFrame.getOrElse(i - 1) { chrome }
+            val nextChrome = chromePerFrame.getOrElse(i) { chrome }
+            // Skip the SMALLER bottom of the two frames. The bar that sits in both
+            // frames is the one that would corrupt the MAE landscape, and taking
+            // the min guarantees the compared band is bar-free on BOTH sides.
+            // Skipping the larger value could cut real content from the frame
+            // whose bar is shorter.
             matches.add(
                 matcher.match(
                     prev = frames[i - 1],
                     next = frames[i],
-                    skipTop = chrome.top,
-                    skipBottom = chrome.bottom,
+                    // Top is the declared status-bar inset and is the same for
+                    // every frame, so min/max is moot there; the MIN keeps it
+                    // conservative anyway (under-cropping the top is corrected
+                    // when composition re-attaches it).
+                    skipTop = minOf(prevChrome.top, nextChrome.top),
+                    skipBottom = minOf(prevChrome.bottom, nextChrome.bottom),
                 )
             )
         }
 
         val unreliability = matches.any { !it.reliable }
-        val screenRows = frames[0].height - chrome.top - chrome.bottom
+        val screenRows = frames[0].height -
+            (chromePerFrame.firstOrNull()?.top ?: 0) -
+            (chromePerFrame.firstOrNull()?.bottom ?: 0)
         val plan = runCatching {
             Planner.plan(screenRows, cfg, maxScreens = maxScreens)
         }.getOrNull()
@@ -132,7 +177,7 @@ object PostSession {
         val stitched = LongComposer(frames[0].width, cfg.maxOutputHeight).compose(
             frames = frames,
             matches = matches,
-            chrome = chrome,
+            chromePerFrame = chromePerFrame,
             maxScreens = maxScreens,
             contentContinues = contentContinues,
             forceMarker = droppedByCap,
@@ -151,6 +196,7 @@ object PostSession {
             stitched = stitched,
             matches = matches,
             chrome = chrome,
+            chromePerFrame = chromePerFrame,
             plan = plan,
             truncated = stitched.truncated,
             unreliable = unreliability,

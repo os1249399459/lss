@@ -83,6 +83,23 @@ class SyntheticPage(
      * measuring the fixture's ambiguity rather than the detector. A real reply
      * box is textured too (icons, avatars, a blurred backdrop).
      */
-    private fun chromeValue(x: Int, y: Int): Int =
-        if (y < 6) 230 else 90 + ((x + y * 3) % 11) * 9
+    private fun chromeValue(x: Int, y: Int): Int {
+        // Structure on EVERY row, including the first: real bar chrome has a top
+        // separator rule, icons, a counter or a blurred backdrop, so an edge
+        // detector sees energy throughout. A perfectly flat opening stretch is
+        // pixel-indistinguishable from a paragraph blank, which leaves the bar
+        // boundary unmeasurable (measured: 6 zero-edge rows at the top).
+        //
+        // This is the ONLY fixture realism fix that survived review. A per-frame
+        // nav bar and anti-aliased glyph text were both attempted and removed: the
+        // 180/80 case cannot be measured from pixels at all (see
+        // ExperimentalChromeDetection), and rewriting the text generator changed
+        // page layout enough to break unrelated match tests.
+        // Amplitude stays BELOW text level on purpose. Bar detail is sparse (an
+        // icon, a counter, a rule); text is dense. A bar whose every row out-edges
+        // the body text poisons the detector's "text level" quartile and makes
+        // content look flat by comparison (measured: a 120-row bar reported 225,
+        // the whole scroll cap).
+        return 84 + ((x * 5 + y * 3) % 9) * 5
+    }
 }

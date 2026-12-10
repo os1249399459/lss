@@ -36,6 +36,120 @@ class LongComposer(
     private var capacityRows = 0
     private var nextFree = 0
 
+    /**
+     * Composes with PER-FRAME chrome.
+     *
+     * The X bottom bar hides while scrolling, so the bottom inset genuinely
+     * differs between captures. Stripping one session-wide height would
+     * under-crop the tall frames (leaving the nav bar inside the image) or
+     * over-crop the short ones (cutting real content). Each frame is therefore
+     * cropped by its OWN measurement.
+     *
+     * Top is the same for every frame (it is the status bar, declared from the
+     * window insets); bottom is per frame.
+     */
+    fun compose(
+        frames: List<Frame>,
+        matches: List<Match>,
+        chromePerFrame: List<Chrome>,
+        maxScreens: Int = 5,
+        forceMarker: Boolean = false,
+        markerText: String = "TRUNCATED AT 5 SCREENS",
+        contentContinues: Boolean = false,
+    ): Stitched {
+        require(frames.isNotEmpty()) { "no frames" }
+        require(frames.all { it.width == width }) { "frames must share width $width" }
+
+        val used = frames.take(maxScreens)
+        val pairs = matches.take(maxScreens - 1)
+        val truncated = frames.size > maxScreens ||
+            (frames.size == maxScreens && contentContinues) ||
+            forceMarker
+
+        val notes = ArrayList<String>()
+        val rowsPerFrame = ArrayList<Int>()
+
+        /** Chrome for frame [i], falling back to the first entry / NONE. */
+        fun chromeAt(i: Int): Chrome =
+            chromePerFrame.getOrNull(i) ?: chromePerFrame.firstOrNull() ?: Chrome.NONE
+
+        // First frame: keep its TOP (the finished image shows the real top of the
+        // page), cut its OWN bottom (that region is the reply/nav bar and the next
+        // frame supplies what is below it).
+        val firstChrome = chromeAt(0)
+        val first = used[0].crop(0, firstChrome.bottom)
+        val firstRows = minOf(first.height, maxHeight)
+        ensure(firstRows)
+        System.arraycopy(first.data, 0, target!!, 0, firstRows * width)
+        nextFree = firstRows
+        rowsPerFrame.add(firstRows)
+
+        for (i in 1 until used.size) {
+            val m = pairs.getOrNull(i - 1)
+            val isLastFrame = i == used.size - 1
+            val keepBottomIfLast = isLastFrame && !truncated
+            val own = chromeAt(i)
+            // Only this frame's own insets are used here.
+            val usable = if (keepBottomIfLast) {
+                used[i].crop(own.top, 0)
+            } else {
+                used[i].crop(own.top, own.bottom)
+            }
+
+            if (m == null || !m.accepted) {
+                val rows = minOf(usable.height, maxHeight - nextFree)
+                if (rows > 0) {
+                    ensure(nextFree + rows)
+                    System.arraycopy(usable.data, 0, target!!, nextFree * width, rows * width)
+                    nextFree += rows
+                    rowsPerFrame.add(rows)
+                    notes.add("frame $i: kept_whole (${m?.reason ?: "no_pair"})")
+                } else {
+                    rowsPerFrame.add(0)
+                    notes.add("frame $i: dropped (height cap)")
+                }
+                continue
+            }
+
+            val take = minOf(m.shift, usable.height)
+            val rows = minOf(take, maxHeight - nextFree)
+            if (rows <= 0) {
+                rowsPerFrame.add(0)
+                notes.add("frame $i: nothing_new")
+                continue
+            }
+            ensure(nextFree + rows)
+            val srcTop = usable.height - take
+            System.arraycopy(
+                usable.data, srcTop * width,
+                target!!, nextFree * width,
+                rows * width,
+            )
+            nextFree += rows
+            rowsPerFrame.add(rows)
+        }
+
+        val contentRows = nextFree
+        var data = target!!.copyOf(nextFree * width)
+        if (truncated) {
+            val bar = TruncationMarker.paint(width, contentRows, markerText)
+            val joined = ByteArray((contentRows + bar.rows) * width)
+            System.arraycopy(data, 0, joined, 0, data.size)
+            System.arraycopy(bar.data, 0, joined, contentRows * width, bar.data.size)
+            data = joined
+            notes.add("truncated: marker ${bar.rows}px appended")
+        }
+        return Stitched(
+            width = width,
+            height = if (truncated) contentRows + TruncationMarker.HEIGHT else contentRows,
+            data = data,
+            rowsPerFrame = rowsPerFrame,
+            notes = notes,
+            contentRows = contentRows,
+            truncated = truncated,
+        )
+    }
+
     fun compose(
         frames: List<Frame>,
         matches: List<Match>,
