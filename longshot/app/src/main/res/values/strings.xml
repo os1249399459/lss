@@ -86,6 +86,9 @@
     <string name="seam_recovery_duplicate">Duplicate screenshots detected. Please remove the extra screen.</string>
     <string name="seam_recovery_truncated">Reached 5-screen limit. Please stitch the first part, then start a new session for the rest.</string>
     <string name="truncation_tip">Tip: For longer threads, export this part first, then continue.</string>
+    <!-- Advisory only: the engine could not measure a bottom bar, so any floating UI
+         is still in the image. Deliberately does not block export. -->
+    <string name="bottom_ui_hint">Notice: part of the bottom of the screen may be app UI (such as a reply box). Use the crop controls above to trim the bottom of each screen.</string>
 
     <!-- Export preview: a full-screen check before the SAF picker opens -->
     <string name="export_preview_title">Check the seams</string>

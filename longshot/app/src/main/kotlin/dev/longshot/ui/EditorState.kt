@@ -118,6 +118,16 @@ data class EditorState(
     val truncationNotice: Pair<Int, Int>?
         get() = if (droppedByCap <= 0) null
         else PostSession.MAX_SCREENS to droppedByCap
+
+    /**
+     * True when the engine could not measure a bottom bar, so the bottom UI (if any)
+     * is still in the image and must be trimmed by hand.
+     *
+     * Deliberately a HINT, not a gate: the engine cannot tell a floating composer
+     * from a post that simply has no bottom UI, so export is not blocked. The banner
+     * points at the crop controls instead.
+     */
+    val bottomUnmeasured: Boolean get() = result?.bottomUnmeasured == true
     val atCap: Boolean get() = screens.size >= PostSession.MAX_SCREENS
     val canRemove: Boolean get() = screens.count { !it.removedForUi } > 1
 

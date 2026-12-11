@@ -62,6 +62,12 @@ class SyntheticPage(
      * Bottom chrome is painted identically in every frame, exactly like a reply
      * box, so a test can verify it is not duplicated per screen.
      */
+    /**
+     * Renders the window starting at page row [offset] with height [screenRows].
+     *
+     * Bottom chrome is painted identically in every frame, exactly like a reply
+     * box, so a test can verify it is not duplicated per screen.
+     */
     fun frame(offset: Int, screenRows: Int): Frame {
         val data = ByteArray(width * screenRows)
         val contentRows = screenRows - bottomChromeRows

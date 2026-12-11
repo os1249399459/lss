@@ -31,6 +31,16 @@ class RangeEditor(
     /** Screens the user deleted (duplicates, out-of-order). */
     private val removed = BooleanArray(this.frames.size)
 
+    /**
+     * Chrome measured by [seed], reused by every [recompute].
+     *
+     * Cached rather than re-measured: re-detecting after the user has cropped would
+     * measure the CROPPED frames and could report a different bottom, so the hint
+     * would flicker as the user drags. The bar is a property of the capture, not of
+     * the current edit.
+     */
+    private var seededChrome: Chrome = Chrome.NONE
+
     /** Frames still in play, in order. */
     private val live: List<Int> get() = this.frames.indices.filter { !removed[it] }
 
@@ -60,7 +70,9 @@ class RangeEditor(
                 ranges[i] = KeepRange(top = top, bottom = chrome.bottom)
             }
         }
-        return chrome.copy(top = top)
+        val seeded = chrome.copy(top = top)
+        seededChrome = seeded
+        return seeded
     }
 
     /** Applies a manual crop. Returns false when the value was refused. */
@@ -178,6 +190,8 @@ class RangeEditor(
             cropBreaksOverlap = broken.isNotEmpty(),
             firstBrokenScreen = broken.firstOrNull()?.index,
             liveScreenIndices = order,
+            chrome = seededChrome,
+            bottomUnmeasured = seededChrome.bottom == 0 && liveFrames.size >= 2,
         )
     }
 
@@ -240,6 +254,24 @@ data class EditResult(
     /** Original index of the screen whose pair broke, for the toast. */
     val firstBrokenScreen: Int?,
     val liveScreenIndices: List<Int>,
+    /**
+     * The chrome the engine measured for this session.
+     *
+     * A zero [Chrome.bottom] means it found NO trustworthy bottom bar, which is the
+     * normal outcome when a floating composer sits at the screen bottom: it is
+     * pinned to the screen rather than the page, so consecutive frames disagree
+     * about it and no height can be measured. The editor surfaces that as a
+     * "trim the bottom by hand" hint rather than cropping on a guess.
+     */
+    val chrome: Chrome = Chrome.NONE,
+    /**
+     * True when the bottom UI is likely present but unmeasurable.
+     *
+     * Set when a session of 2+ frames yielded no bottom measurement. It is a HINT,
+     * not a diagnosis: the engine cannot distinguish "there is a floating bar" from
+     * "this post simply has no bottom UI", so the UI wording must stay advisory.
+     */
+    val bottomUnmeasured: Boolean = false,
 ) {
     val flags: StitchFlags get() = result.flags
     val stitched: Stitched get() = result.stitched

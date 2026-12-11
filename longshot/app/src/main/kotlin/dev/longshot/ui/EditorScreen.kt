@@ -242,6 +242,30 @@ fun EditorScreen(
                 }
             }
 
+            // Advisory, not blocking.
+            //
+            // The engine measures a bottom bar only when consecutive frames agree
+            // about it. A floating composer ("发布你的回复") is pinned to the SCREEN
+            // bottom rather than to the page, so frames disagree and nothing is
+            // measured -- measured on a real pair, runs_bottom = [0]. Guessing a crop
+            // there deletes real content, so the engine reports zero and this banner
+            // points the user at the crop controls instead.
+            if (state.bottomUnmeasured) {
+                Card(
+                    Modifier.fillMaxWidth(),
+                    colors = androidx.compose.material3.CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    ),
+                ) {
+                    Text(
+                        stringResource(R.string.bottom_ui_hint),
+                        modifier = Modifier.padding(10.dp),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+
             // Ingestion is the system photo picker only. The accessibility-based
             // auto-capture surface was removed for v1.0.0, so there is exactly one
             // way images enter the pipeline.

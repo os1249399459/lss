@@ -80,6 +80,7 @@
     <string name="seam_recovery_duplicate">检测到重复的截图，请删除多余的那一张。</string>
     <string name="seam_recovery_truncated">已达到 5 屏上限。请先拼接这一部分，再新开一次会话拼接剩余内容。</string>
     <string name="truncation_tip">提示：较长的帖子可先导出这一部分，再继续拼接后面的内容。</string>
+    <string name="bottom_ui_hint">注意：截图底部可能含有应用界面（如回复框）。请用上方的裁剪控件逐屏裁掉底部多余部分。</string>
 
     <!-- 导出前预览：打开系统保存对话框前先全屏确认 -->
     <string name="export_preview_title">检查接缝</string>
