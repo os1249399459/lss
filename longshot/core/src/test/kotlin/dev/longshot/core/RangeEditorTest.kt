@@ -1,5 +1,6 @@
 package dev.longshot.core
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -198,4 +199,62 @@ class RangeEditorTest {
         assertEquals(r.result.rowsPerScreen[0], seams[0].atRow)
         assertTrue(seams.all { it.atRow <= r.stitched.contentRows })
     }
+
+    // --------------------------------------------------- product crop contract
+    //
+    // Exactly two controls, matching the physics: the first screen's TOP and the
+    // last screen's BOTTOM. The bottom applies to every screen because the floating
+    // composer is redrawn at the same screen rows on each capture.
+
+    @Test
+    fun `the top crop touches only the first screen`() {
+        val ed = RangeEditor(frames(intArrayOf(400, 400, 400)))
+        ed.seed(topInset = 0)
+
+        assertEquals(60, ed.setTopCrop(60))
+        assertEquals(60, ed.rangeOf(0).top)
+        assertEquals("middle screen keeps its top: cutting it would delete content", 0, ed.rangeOf(1).top)
+        assertEquals(0, ed.rangeOf(2).top)
+    }
+
+    @Test
+    fun `the bottom crop is applied to every screen`() {
+        // The composer is on screen in EVERY capture. Cropping only the last frame
+        // left the middle frames' UI in the output (measured: 8 leftover rows on a
+        // 3-screen case), so one value must reach all of them.
+        val ed = RangeEditor(frames(intArrayOf(400, 400, 400)))
+        ed.seed(topInset = 0)
+
+        assertEquals(90, ed.setBottomCrop(90))
+        assertArrayEquals(intArrayOf(90, 90, 90), listOf(0, 1, 2).map { ed.rangeOf(it).bottom }.toIntArray())
+        assertEquals("the editor reports one bottom value", 90, ed.bottomCrop)
+    }
+
+    @Test
+    fun `a bottom crop that removes the overlap is reported`() {
+        val ed = RangeEditor(frames(intArrayOf(400, 400)))
+        ed.seed(topInset = 0)
+        val before = ed.recompute()
+        assertFalse("precondition: the untouched session stitches", before.cropBreaksOverlap)
+
+        // Keep only a sliver of each frame: the shared rows are gone on both sides.
+        ed.setBottomCrop(H - 60)
+        val after = ed.recompute()
+        assertTrue("the UI must be told the crop broke the seam", after.cropBreaksOverlap)
+    }
+
+    @Test
+    fun `crop values are clamped so no screen is emptied`() {
+        val ed = RangeEditor(frames(intArrayOf(400, 400)))
+        ed.seed(topInset = 0)
+
+        val top = ed.setTopCrop(Int.MAX_VALUE)
+        assertTrue("top must leave at least one row", ed.rangeOf(0).rowsOf(H) >= 1)
+        assertEquals("clamped against the bottom crop too", H - ed.bottomCrop - 1, top)
+
+        val bottom = ed.setBottomCrop(Int.MAX_VALUE)
+        assertTrue("bottom must leave at least one row", ed.rangeOf(0).rowsOf(H) >= 1)
+        assertEquals(H - ed.rangeOf(0).top - 1, bottom)
+    }
+
 }

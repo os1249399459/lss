@@ -99,6 +99,70 @@ class RangeEditor(
         return next
     }
 
+    // ------------------------------------------------------------ product crop UX
+    //
+    // Only TWO crops are exposed to the user, which is the standard long-screenshot
+    // contract and the only one that matches the physics:
+    //
+    //   * TOP of the first frame   -- removes the X header / status bar.
+    //   * BOTTOM of the last frame -- removes the floating composer and nav bar.
+    //
+    // A per-screen list was the wrong shape: the user had to page through five
+    // screens to reach the last one, and nudging one screen's line could silently
+    // break its overlap with the neighbour.
+    //
+    // Why the bottom crop is PROPAGATED to every frame instead of being per-frame:
+    // the floating composer is redrawn on EVERY capture at the same SCREEN rows, so
+    // it is a property of the screen, not of one frame. Measured on a 3-frame case
+    // with a redrawn composer (consensus = 0): cropping only the last frame left 8
+    // composer hairline rows in the output, i.e. the middle frames leaked UI.
+    // Applying one bottom inset to all frames removed them all (hairlines = 0).
+
+    /** Index of the first live frame, or null when the session is empty. */
+    val firstLiveIndex: Int? get() = live.firstOrNull()
+
+    /** Index of the last live frame, or null when the session is empty. */
+    val lastLiveIndex: Int? get() = live.lastOrNull()
+
+    /** Top crop currently applied to the first frame, in rows. */
+    val topCrop: Int get() = firstLiveIndex?.let { ranges[it].top } ?: 0
+
+    /** Bottom crop currently applied to every frame, in rows. */
+    val bottomCrop: Int get() = lastLiveIndex?.let { ranges[it].bottom } ?: 0
+
+    /**
+     * Sets the top crop of the FIRST frame only.
+     *
+     * Other frames never take a top inset: after the first frame the top of each
+     * capture is real page content (the scroll continues into it), so cutting it
+     * would delete text. Returns the applied value, clamped to a non-empty frame.
+     */
+    fun setTopCrop(rows: Int): Int {
+        val i = firstLiveIndex ?: return 0
+        val h = frames[i].height
+        val cur = ranges[i]
+        val applied = rows.coerceIn(0, h - cur.bottom - 1)
+        ranges[i] = cur.copy(top = applied)
+        return applied
+    }
+
+    /**
+     * Sets the bottom crop applied to EVERY frame.
+     *
+     * One value for all frames because the floating UI sits at the same screen rows
+     * in each capture. Returns the applied value, clamped so no frame is emptied.
+     */
+    fun setBottomCrop(rows: Int): Int {
+        val indices = live.ifEmpty { return 0 }
+        // Clamp against the WORST frame so one value is valid everywhere.
+        val maxAllowed = indices.minOf { i -> frames[i].height - ranges[i].top - 1 }
+        val applied = rows.coerceIn(0, maxAllowed.coerceAtLeast(0))
+        for (i in indices) {
+            ranges[i] = ranges[i].copy(bottom = applied)
+        }
+        return applied
+    }
+
     /** Removes a screen (duplicate or out of order). Refuses to empty the session. */
     fun remove(originalIndex: Int): Boolean {
         if (originalIndex !in frames.indices || removed[originalIndex]) return false

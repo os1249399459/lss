@@ -88,7 +88,7 @@
     <string name="truncation_tip">Tip: For longer threads, export this part first, then continue.</string>
     <!-- Advisory only: the engine could not measure a bottom bar, so any floating UI
          is still in the image. Deliberately does not block export. -->
-    <string name="bottom_ui_hint">Notice: part of the bottom of the screen may be app UI (such as a reply box). Use the crop controls above to trim the bottom of each screen.</string>
+    <string name="bottom_ui_hint">App UI (such as the reply box) may be visible at the bottom. Adjust the Bottom Crop on the last screen to remove it from the entire image.</string>
 
     <!-- Export preview: a full-screen check before the SAF picker opens -->
     <string name="export_preview_title">Check the seams</string>
@@ -100,4 +100,7 @@
     <string name="export_preview_zoom_in">Zoom in</string>
     <string name="export_preview_zoom_out">Zoom out</string>
     <string name="export_preview_reset_zoom">Fit to screen</string>
+    <string name="crop_title">Crop</string>
+    <string name="crop_top_first">Top (first screen)</string>
+    <string name="crop_bottom_last">Bottom (last screen, applies to all)</string>
 </resources>

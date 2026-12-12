@@ -107,6 +107,26 @@ data class EditorState(
      * drop the user back to the editor mid-inspection.
      */
     val preview: PreviewPurpose? = null,
+    /**
+     * Rows cropped from the TOP of the first screen.
+     *
+     * Only the first frame ever has a top crop: below it every capture starts in
+     * the middle of the page, so cutting the top would delete real content.
+     */
+    val topCrop: Int = 0,
+    /**
+     * Rows cropped from the BOTTOM of every screen.
+     *
+     * One value for the whole session because the floating composer is redrawn at
+     * the same screen rows on each capture. Exposed as a single slider, not a
+     * per-screen list: the user only ever needs to trim the last screen and see it
+     * applied everywhere.
+     */
+    val bottomCrop: Int = 0,
+    /** Height in rows of the first screen, so the UI can bound the top slider. */
+    val firstScreenRows: Int = 0,
+    /** Height in rows of any screen, so the UI can bound the bottom slider. */
+    val screenRows: Int = 0,
 ) {
     /**
      * Data for the persistent truncation banner, or null when nothing was cut.

@@ -132,6 +132,46 @@ class EditorViewModel : ViewModel() {
         return true
     }
 
+    // ------------------------------------------------------------------ crop UX
+    //
+    // Only two controls exist, matching the physics: the first frame's TOP (X
+    // header) and the LAST frame's BOTTOM (floating composer + nav bar). The
+    // bottom value is applied to EVERY frame, because the composer is redrawn at
+    // the same screen rows on each capture -- cropping only the last frame left
+    // the middle frames' UI in the output.
+
+    /** Top crop of the first frame, in rows. */
+    fun topCrop(): Int = editor?.topCrop ?: 0
+
+    /** Bottom crop applied to every frame, in rows. */
+    fun bottomCrop(): Int = editor?.bottomCrop ?: 0
+
+    /** Sets the first frame's top crop and recomputes. */
+    fun setTopCrop(rows: Int): Boolean {
+        val ed = editor ?: return false
+        val applied = ed.setTopCrop(rows)
+        syncKeeps()
+        viewModelScope.launch { recompute() }
+        return applied == rows
+    }
+
+    /** Sets the bottom crop for every frame and recomputes. */
+    fun setBottomCrop(rows: Int): Boolean {
+        val ed = editor ?: return false
+        val applied = ed.setBottomCrop(rows)
+        syncKeeps()
+        viewModelScope.launch { recompute() }
+        return applied == rows
+    }
+
+    /** Copies the editor's ranges back onto the screens so a reload keeps them. */
+    private fun syncKeeps() {
+        val ed = editor ?: return
+        val list = editableScreens.mapIndexed { i, s -> s.copy(keep = ed.rangeOf(i)) }
+        editableScreens = list
+        _state.value = _state.value.copy(screens = list.map { it.toRow() })
+    }
+
     fun remove(index: Int): Boolean {
         val ed = editor ?: return false
         if (!ed.remove(index)) {
@@ -272,10 +312,15 @@ class EditorViewModel : ViewModel() {
                 "flags=${result.flags.activeKeys()} " +
                 "seams=${result.result.pairs.map { it.status.name }}",
         )
+        val ed2 = editor
         _state.value = _state.value.copy(
             result = result,
             policy = decision,
             cropWarning = warning,
+            topCrop = ed2?.topCrop ?: 0,
+            bottomCrop = ed2?.bottomCrop ?: 0,
+            firstScreenRows = frames.firstOrNull()?.height ?: 0,
+            screenRows = frames.firstOrNull()?.height ?: 0,
             seamError = seam,
             // Derived from the result, not from the dialog: closing the dialog is not
             // a fix, and only the next recompute can clear this.

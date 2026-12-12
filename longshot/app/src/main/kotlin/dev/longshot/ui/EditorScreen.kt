@@ -25,6 +25,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -327,6 +328,46 @@ fun EditorScreen(
                 } else null,
             )
 
+            // ---------------------------------------------------------- crop UX
+            //
+            // Exactly two controls, matching how a long screenshot actually works:
+            // trim the TOP of the first screen (the X header) and the BOTTOM of the
+            // last screen (the floating composer + nav bar). The bottom value applies
+            // to EVERY screen, because the composer is redrawn at the same screen rows
+            // on each capture: cropping only the last one leaves the middle screens'
+            // UI in the output (measured: 8 leftover rows on a 3-screen case).
+            if (state.screens.isNotEmpty()) {
+                Text(stringResource(R.string.crop_title), fontWeight = FontWeight.SemiBold)
+                if (state.firstScreenRows > 0) {
+                    CropSlider(
+                        label = stringResource(R.string.crop_top_first),
+                        rows = state.topCrop,
+                        max = (state.firstScreenRows - state.bottomCrop - 1).coerceAtLeast(0),
+                        enabled = !state.busy,
+                        onSet = { viewModel.setTopCrop(it) },
+                    )
+                }
+                if (state.screenRows > 0) {
+                    CropSlider(
+                        label = stringResource(R.string.crop_bottom_last),
+                        rows = state.bottomCrop,
+                        max = (state.screenRows - state.topCrop - 1).coerceAtLeast(0),
+                        enabled = !state.busy,
+                        // Red when the crop has eaten the overlap with the previous
+                        // screen: the pair cannot be stitched any more.
+                        warn = state.result?.cropBreaksOverlap == true,
+                        onSet = { viewModel.setBottomCrop(it) },
+                    )
+                }
+                if (state.result?.cropBreaksOverlap == true) {
+                    Text(
+                        stringResource(R.string.crop_breaks_overlap),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+
             Text(stringResource(R.string.label_screens), fontWeight = FontWeight.SemiBold)
             state.screens.forEachIndexed { i, s ->
                 ScreenRow(
@@ -542,5 +583,34 @@ object PreviewBitmaps {
         null
     } catch (e: IllegalArgumentException) {
         null
+    }
+}
+
+/**
+ * One crop row. A slider rather than a drag-line on the image: the image is scaled
+ * to fit, so a pixel of finger travel is not a row of the source, and a mis-drag
+ * silently breaks the seam with the neighbouring screen.
+ */
+@Composable
+private fun CropSlider(
+    label: String,
+    rows: Int,
+    max: Int,
+    enabled: Boolean,
+    warn: Boolean = false,
+    onSet: (Int) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Text(
+            "$label: $rows",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (warn) MaterialTheme.colorScheme.error else Color.Unspecified,
+        )
+        Slider(
+            value = rows.coerceIn(0, max).toFloat(),
+            onValueChange = { onSet(it.toInt()) },
+            valueRange = 0f..(max.coerceAtLeast(1)).toFloat(),
+            enabled = enabled && max > 0,
+        )
     }
 }
