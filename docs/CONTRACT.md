@@ -1,7 +1,9 @@
 # Stitch contract — the nine canonical keys
 
 This file is the authoritative vocabulary for "what happened to this stitch".
-Logcat, the dialog lookup and `PairDiagnostic` emit these keys and nothing else.
+Logcat and the dialog lookup emit these keys and nothing else. (`PairDiagnostic`, which
+formatted them for logs, was dead code outside tests and was deleted in the v1.1.0
+cleanup; the live log lines come from `EditorViewModel.recompute` via `StitchFlags.activeKeys()`.)
 They are English, snake_case, and stable; user-visible copy lives in `strings.xml`
 (en) and `values-zh-rCN/strings.xml` (zh).
 
@@ -26,8 +28,10 @@ user's next action differs, so collapsing them would discard the diagnostic.
 
 The internal identifiers predate this contract and are used throughout the
 stitcher and its tests. They are NOT renamed, because that would churn five files
-for a cosmetic gain. `ContractMapping` in `core/.../ContractKeys.kt` is the single
-place the two vocabularies meet.
+for a cosmetic gain. `ContractMapping` in `core/.../ContractKeys.kt` was the single place the two
+vocabularies met; it and `ContractKeysTest` were deleted in the v1.1.0 dead-code
+cleanup (the remaining `ContractKeys` object still supplies `MIN_IMAGES` /
+`MAX_IMAGES` and the key list).
 
 | internal (`PairStatus`) | canonical key |
 |---|---|
@@ -41,7 +45,8 @@ place the two vocabularies meet.
 | `RangesLeaveNoOverlap` | `ranges_leave_no_overlap` (**internal only**) |
 
 **Do not "fix" this mismatch by renaming.** The deviation is the contract; see
-`ContractKeysTest` for the totality and no-leak assertions that enforce it.
+`ContractKeysTest` for the totality and no-leak assertions that enforced it
+(removed with `ContractMapping`).
 
 ### Internal-only statuses and their reachability
 
@@ -52,8 +57,8 @@ place the two vocabularies meet.
 This is recorded because "unreachable" is a property that drifts with the code:
 without a written reason, a future agent either deletes the status as dead code
 (losing the internal invariant it guards) or silently re-exposes it as a tenth
-canonical key. `ContractKeysTest` pins both the nine-key count and the
-unreachability, so a revert of G-R fails CI here first.
+canonical key. `FunctionalChecklistTest` still pins the nine-key count (`ContractKeys.ALL.size`
+and `BLOCKING ⊆ ALL`); the unreachability assertions went with `ContractKeysTest`.
 
 ## Interaction surface
 

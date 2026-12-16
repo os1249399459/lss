@@ -328,22 +328,6 @@ class EditorViewModel : ViewModel() {
         )
     }
 
-    /** Composed preview bitmap. Caller must recycle it. */
-    suspend fun previewBitmap(): Bitmap? = withContext(Dispatchers.Default) {
-        val s: Stitched = _state.value.result?.stitched ?: return@withContext null
-        val px = IntArray(s.width * s.height)
-        for (i in px.indices) {
-            val v = s.data[i].toInt() and 0xFF
-            px[i] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
-        }
-        try {
-            Bitmap.createBitmap(px, s.width, s.height, Bitmap.Config.ARGB_8888)
-        } catch (e: OutOfMemoryError) {
-            Log.w(TAG, "preview_oom")
-            null
-        }
-    }
-
     companion object {
         const val TAG = "StitchApp"
 

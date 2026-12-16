@@ -145,7 +145,7 @@ Notes:
 - `oMax = (h × 0.98).toInt()` (`overlapMaxFraction` in `TolerantStitcher`).
 - `probeSharedRows(a, b, oMin)` is the evidence the classifier really uses on a rejected match: scan `s` from `h−8` down to 1, stride 2 rows / 4 columns; the **deepest** shift whose MAE `<= cfg.maxMae` wins and the scan stops; otherwise the minimum MAE seen. `Match.shift`/`Match.overlap` are meaningless on a rejection (they hold search bounds), which is why classification is done from the probe.
 - `TolerantStitcher.stitch` requires `frames.size >= 2` (`"Need at least 2 frames to stitch"`) and `ranges.size == frames.size`.
-- `PairStatus` is also mapped to `ContractKeys` in `core/ContractKeys.kt` (`ContractMapping.keyOf(pair)`); `PairResult.contributes == (status == Ok && newRows > 0)`.
+- `PairResult.contributes == (status == Ok && newRows > 0)`. (`core/ContractKeys.kt` holds the canonical vocabulary and image limits; it is not mapped onto `PairStatus` in the shipping path.)
 
 ### 4.3 Session flags and truncation
 

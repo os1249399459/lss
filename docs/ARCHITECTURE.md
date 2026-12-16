@@ -1,7 +1,6 @@
 # LongShot — System Architecture
 
-For an engineer who wants to change or extend the app. Describes the code at
-`e8809e3` (v1.1.0, 218 passing tests). Paths are relative to the repo root; `:core`
+For an engineer who wants to change or extend the app. Describes the code at v1.1.0 (200 passing tests after the dead-code cleanup). Paths are relative to the repo root; `:core`
 always means `longshot/core/src/main/kotlin/dev/longshot/core/`.
 
 ---
@@ -59,10 +58,11 @@ Export: EditorScreen preview (PreviewPurpose.EXPORT) -> confirmExport() -> onExp
         -> IO writeTo(uri) -> publishToGallery() -> MediaScannerConnection.scanFile / toast
 ```
 
-`StitchResult` / `PairDiagnostic` / `ContractMapping` (`core/StitchResult.kt`,
-`core/ContractKeys.kt`) are a contract vocabulary exercised only by
-`ContractKeysTest`; the shipping path reports flags through `StitchFlags` and
-`PairResult` and does not construct a `StitchResult`.
+`core/ContractKeys.kt` remains as the canonical vocabulary and image-limit source
+(`MIN_IMAGES = 2`, `MAX_IMAGES = 5`; `EditorViewModel.MIN_PICKS` reads `MIN_IMAGES`).
+The `StitchResult` / `PairDiagnostic` / `ContractMapping` types were deleted as
+dead code: they had no production caller (`StitchFlags` and `PairResult` are what
+the shipping path uses), so `ContractKeysTest` (18 tests) was removed with them.
 
 `PostSession.stitch` is a **separate, core-tested API** (order/consense/compose with
 `LongComposer`). The app does **not** call `PostSession.stitch`; it uses
@@ -150,7 +150,6 @@ Nothing in `:core` touches threads except the `suspend` policy interface.
 |---|---|---|
 | Bitmap ↔ Frame conversion, `RangeEditor` creation/seed | `EditorViewModel.load`, `reloadFrames` | `Dispatchers.Default` (`withContext`) |
 | Stitch / recompute (`ed.recompute()`), policy `gate.evaluate` | `EditorViewModel.recompute` | `Dispatchers.Default` |
-| Preview bitmap (`previewBitmap`, currently not called by the screen) | `EditorViewModel` | `Dispatchers.Default` |
 | Read MediaStore metadata, decode bitmaps, decode-sample headers | `StitchActivity.stitchPicked` / `readMeta` / `decodeSampled` | `Dispatchers.IO` |
 | Write SAF document | `StitchActivity.exportLauncher` callback | `Dispatchers.IO` |
 | MediaScanner callback | `StitchActivity.publishToGallery` | binder thread; toast posted with `runOnUiThread` |
@@ -228,15 +227,14 @@ or `@Ignore` exists in the tree. See `docs/ALGORITHM.md` §6.
 
 ## 7. Testing Strategy
 
-### 7.1 Inventory — 218 tests, 2 Gradle tasks skipped, no `@Ignore`
+### 7.1 Inventory — 200 tests, 2 Gradle tasks skipped, no `@Ignore`
 
 | Module | Files | `@Test` |
 |---|---|---|
-| `:core` | `longshot/core/src/test/kotlin/dev/longshot/core/*.kt` | **187** |
+| `:core` | `longshot/core/src/test/kotlin/dev/longshot/core/*.kt` | **169** |
 | `:app` | `longshot/app/src/test/kotlin/dev/longshot/ui/*.kt` | **31** |
 
-`:core` per file (187): `ContractKeysTest` 18, `SyntheticHarnessTest` 18,
-`FunctionalChecklistTest` 16, `TolerantStitcherTest` 16, `RangeEditorTest` 15,
+`:core` per file (169): `SyntheticHarnessTest` 18, `FunctionalChecklistTest` 16, `TolerantStitcherTest` 16, `RangeEditorTest` 15,
 `FormalEdgeCaseTest` 11, `IdentityGateTest` 11, `LongComposerTest` 11,
 `OverlapMatcherTest` 10, `PostSessionTest` 10, `FallbackMatcherTest` 7,
 `CaptureSessionTest` 7, `ContentPolicyGateTest` 7, `DecodeBudgetTest` 7,
@@ -250,8 +248,7 @@ CI: `.github/workflows/build-longshot.yml` runs `gradle assembleRelease` for `v*
 tags and `gradle assembleDebug` for branches; **`longshot/app/build.gradle.kts`
 hooks `:core:test` and `:app:testDebugUnitTest` into `assembleDebug` and
 `assembleRelease`** (`tasks.matching { ... }.configureEach { dependsOn(...) }`).
-The CI log for `49042867267` (attempt 2, commit `e8809e3`) reads
-`BUILD SUCCESSFUL`, 218 PASSED, 0 FAILED; the only SKIPPED lines are Gradle's
+CI reads `BUILD SUCCESSFUL`, 200 PASSED, 0 FAILED; the only SKIPPED lines are Gradle's
 `checkKotlinGradlePluginConfigurationErrors` task markers for `:core` and `:app`.
 
 ### 7.2 What each layer proves
@@ -260,7 +257,7 @@ The CI log for `49042867267` (attempt 2, commit `e8809e3`) reads
 |---|---|---|
 | Geometry & matcher | `OverlapMatcherTest`, `FallbackMatcherTest`, `IdentityGateTest`, `SyntheticHarnessTest` | exact shift recovery on known fixtures; hint invariance; identity separation; branch coverage map per `PairStatus` |
 | Composition | `LongComposerTest`, `TolerantStitcherTest` | rows-per-frame geometry, seam positions, separators, truncation marker burn-in |
-| Session rules | `PostSessionTest`, `CaptureOrderTest`, `CaptureSessionTest`, `PlannerTest`, `DecodeBudgetTest`, `ContentPolicyGateTest`, `ContractKeysTest` | ordering-then-cap, power-of-two budget, policy tri-state, canonical key vocabulary |
+| Session rules | `PostSessionTest`, `CaptureOrderTest`, `CaptureSessionTest`, `PlannerTest`, `DecodeBudgetTest`, `ContentPolicyGateTest` | ordering-then-cap, power-of-two budget, policy tri-state, canonical key vocabulary |
 | Editor rules | `RangeEditorTest` (15) | seeding, manual edits never overwritten, `cropBreaksOverlap` for all three broken statuses, top crop only first frame, bottom crop every frame, clamping |
 | Edge / formal | `FormalEdgeCaseTest` | hint invariance over a dense grid, undefined-domain / ink-free overlap, blank pair, single frame throws `"Need at least 2 frames to stitch"`, marker geometry |
 | Real capture | `GoldenRealCaptureTest` | fixtures `pair_a/b.gray.gz`; true shifts within 2 px, reply box found, composed height |

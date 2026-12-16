@@ -25,13 +25,13 @@ Critical constants (only numbers that matter architecturally):
 
 | File | Responsibility | Key types | Depends on |
 |---|---|---|---|
-| `core/PostSession.kt` | Shipping entry point: order shots, detect chrome, match pairs, compose. | `Shot`, `SessionResult`, `StopReason`, `PostSession` | ChromeDetector, OverlapMatcher, Planner, LongComposer |
+| `core/PostSession.kt` | Session entry point (core-tested; app uses only `MAX_SCREENS`): order shots, detect chrome, match pairs, compose. | `Shot`, `SessionResult`, `StopReason`, `PostSession` | ChromeDetector, OverlapMatcher, Planner, LongComposer |
 | `core/RangeEditor.kt` | Interactive path: user crop ranges, remove/restore screens, recompute. | `RangeEditor`, `EditResult` | ChromeDetector, TolerantStitcher, KeepRange |
 
-> **Two compose paths exist and must both be kept in sync:**
-> `PostSession` → `OverlapMatcher` + `LongComposer` (unattended flow)
-> `RangeEditor` → `TolerantStitcher` (editor flow)
-> Any change to chrome handling has to be applied to **both**.
+> **Two compose paths exist:**
+> `RangeEditor` → `TolerantStitcher` (**the shipping editor path**)
+> `PostSession` → `OverlapMatcher` + `LongComposer` (core-tested API; the app only reads `MAX_SCREENS`)
+> Any change to chrome handling should be applied to **both**.
 
 ### Alignment
 
@@ -49,14 +49,11 @@ Critical constants (only numbers that matter architecturally):
 |---|---|---|---|
 | `core/ChromeDetector.kt` | Measures pinned UI rows (status bar, reply box, nav bar) that do not move between frames. | `Chrome`, `ChromeDetector` | CoreConfig, Frame |
 
-**Per-frame detection exists (`detectPerFrame`) — this is the Task B change.** The X bottom nav bar hides during scroll, so frame 1 may carry reply-box + nav (180 rows) while frame 2 carries only the reply box (80 rows). A session-wide consensus is wrong by construction: it over-crops short frames or under-crops tall ones, and an under-crop duplicates the bar into a seam.
-
 | API | Returns | Use |
 |---|---|---|
-| `detect(frames, cfg, declaredTop)` | one `Chrome` | Session consensus (legacy) |
-| `detectPerFrame(frames, cfg, declaredTop)` | `List<Chrome>` | **One entry per frame — the correct one for dynamic bars** |
+| `detect(frames, cfg, declaredTop)` | one `Chrome` | **The only API.** Session consensus over the first two pairs; bottom 0 when not measured |
 
-`top` is *declared* from window insets (pixels cannot find it: the clock ticks). `bottom` is *measured* from that frame's own edge.
+`top` is *declared* from window insets (pixels cannot find it: the clock ticks). `bottom` is *measured* from the pair's trailing rows (relative threshold `0.35` × median delta; run capped at 25% of height; zero unless `>= 40` rows). Per-frame edge-density detection was attempted and removed; a floating composer is not measurable from pixels (see `docs/ALGORITHM.md` §6).
 
 ### Composition
 
@@ -75,8 +72,7 @@ Critical constants (only numbers that matter architecturally):
 | `core/Frame.kt` | Grayscale row-major image buffer (one channel, not ARGB). | `Frame`, `crop`, `row`, `fromArgb` | — |
 | `core/KeepRange.kt` | Per-screen crop range + the classification vocabulary for a pair. | `KeepRange`, `PairStatus`, `PairResult`, `StitchFlags` | — |
 | `core/CoreConfig.kt` | Every tunable threshold in one place, as fractions not absolutes. | `CoreConfig` | — |
-| `core/StitchResult.kt` | Result of a tolerant stitch: text, rows, flags, per-pair diagnostics. | `StitchResult`, `PairDiagnostic` | KeepRange |
-| `core/ContractKeys.kt` | Stable English keys for logs/metadata + blocking-set mapping. | `ContractKeys`, `ContractMapping` | — |
+| `core/ContractKeys.kt` | Stable English key vocabulary and image limits (`MIN_IMAGES`, `MAX_IMAGES`). | `ContractKeys` | — |
 
 ### Ingestion utilities
 
@@ -99,7 +95,7 @@ Critical constants (only numbers that matter architecturally):
 | File | Responsibility | Key types | Depends on |
 |---|---|---|---|
 | `app/.../StitchActivity.kt` | Activity shell: photo picker, decode, launch editor, SAF export, MediaScanner. | `StitchActivity` | EditorViewModel, EditorScreen, DecodeBudget |
-| `app/.../EditorViewModel.kt` | **Logic only.** Drives sort→cap→stitch→recompute; owns the Bitmaps and coroutines. | `EditorViewModel` | EditorState, RangeEditor, PostSession, ContentPolicyGate |
+| `app/.../EditorViewModel.kt` | **Logic only.** Drives sort→cap→stitch→recompute; owns the Bitmaps and coroutines. | `EditorViewModel` | EditorState, RangeEditor, PostSession (MAX_SCREENS), ContentPolicyGate |
 | `app/.../EditorState.kt` | **Zero `android.*`.** State + every derived gate (`exportBlocked`, `exportNeedsConfirm`). | `EditorState`, `ScreenListRow`, `PreviewPurpose` | core (EditResult, StitchFlags, PolicyDecision) |
 | `app/.../EditorScreen.kt` | Compose editor + the shared full-screen zoom view (1–8×, two entry modes). | `EditorScreen`, `ExportPreviewScreen`, `PreviewBitmaps` | EditorState, EditorViewModel |
 | `app/.../EditableScreen.kt` | One screen + its Bitmap + keep range; `toRow()` projects to the bitmap-free state. | `EditableScreen` | Frame, KeepRange, ScreenListRow |
@@ -114,7 +110,7 @@ Separation rule that is enforced by a test (`EditorStatePurityTest`): `EditorSta
 
 ## 3. Data Flow
 
-### Unattended path (PostSession — the shipping one)
+### Session API path (PostSession — core-tested; not called by the app)
 
 ```
 SAF/picker URIs
@@ -126,14 +122,15 @@ Bitmap per shot → Frame.fromArgb()                                [Frame]
    ▼
 CaptureOrder / CaptureSession.prepare()  ── sort chronologically ──► cap at MAX_SCREENS=5
    ▼
-ChromeDetector.detectPerFrame() ──► List<Chrome>, one per frame    [ChromeDetector]
+ChromeDetector.detect() ──► one Chrome for the session   [ChromeDetector]
    │      top  = declared window inset
-   │      bottom = THIS frame's own static run  ← dynamic nav bar
+   │      bottom = consensus of the first two pairs (conditional max), 0 if unmeasured
    ▼
 OverlapMatcher.match(prev, next, skipTop, skipBottom) ──► Match per pair
    │      2D MAE first, 1D row-variance fallback, refuses when neither decides
    ▼
 LongComposer.compose(frames, matches, chromePerFrame) ──► Stitched
+   │      chromePerFrame = listOf(chrome, chrome, ...): one value for all frames
    │      first: keep top, cut own bottom
    │      middle: cut own top + own bottom
    │      last (untruncated): keep bottom
@@ -182,9 +179,9 @@ EditorScreen: blocking seam dialog / full-screen preview / export gate
 
 | Suite | Location | Count | Proves |
 |---|---|---|---|
-| `core` | `core/src/test/kotlin/` | 183 | Algorithms, geometry, ordering, budget, chrome, policy |
+| `core` | `core/src/test/kotlin/` | 169 | Algorithms, geometry, ordering, budget, chrome, policy |
 | `app` | `app/src/test/kotlin/` | 31 | Real `EditorViewModel` under Robolectric, string parity, state purity |
-| **Total** | — | **214** (3 skipped by design) | Gated on every CI run |
+| **Total** | — | **200** (2 Gradle tasks skipped, no `@Ignore`) | Gated on every CI run |
 
 Notable guards: `FormalEdgeCaseTest` (hint invariance over a dense grid, undefined-domain, blank-platform, truncation burn-in), `EditorStatePurityTest` (asserts no `android.*` in the state files), `StringResourceParityTest` (EN/ZH key + placeholder parity).
 
@@ -199,10 +196,10 @@ real captures, so **`PostSession` measures chrome once for the session**.
 | File | What it does now | State |
 |---|---|---|
 | `core/PostSession.kt` | Calls **`ChromeDetector.detect()`** (consensus, pinned rows). The per-frame list is filled with that one value so the `LongComposer` overload and the `SessionResult` shape stay usable | **consensus — production** |
-| `core/ChromeDetector.kt` | `detectPerFrame()` measures each frame by pinned rows **plus** horizontal edge density | **`@ExperimentalChromeDetection` — not wired** |
+| `core/ChromeDetector.kt` | `detect()` only: bottom via pinned rows, conditional max; per-frame edge-density detection was removed | **consensus — only API** |
 | `core/LongComposer.kt` | `compose(..., chromePerFrame: List<Chrome>)` overload exists and is used, fed uniform values | available, not per-frame |
 | `core/RangeEditor.kt` | Consensus measurement, plus `cropBreaksOverlap` honouring `SuspectedMissingScreen` | **production** |
-| `core/ChromeDetectorTest.kt` | 120 static bar, blank post, no-chrome, paragraph-gap; dynamic 180/80 recorded as `@Ignore` | done |
+| `core/ChromeDetectorTest.kt` | 120 static bar, blank post, no-chrome, paragraph-gap; the dynamic 180/80 case is documented in ALGORITHM §6, not a test | done |
 
 ### Why it was pulled from production
 
