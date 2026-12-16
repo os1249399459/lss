@@ -179,9 +179,9 @@ EditorScreen: blocking seam dialog / full-screen preview / export gate
 
 | Suite | Location | Count | Proves |
 |---|---|---|---|
-| `core` | `core/src/test/kotlin/` | 169 | Algorithms, geometry, ordering, budget, chrome, policy |
+| `core` | `core/src/test/kotlin/` | 170 | Algorithms, geometry, ordering, budget, chrome, policy |
 | `app` | `app/src/test/kotlin/` | 31 | Real `EditorViewModel` under Robolectric, string parity, state purity |
-| **Total** | — | **200** (2 Gradle tasks skipped, no `@Ignore`) | Gated on every CI run |
+| **Total** | — | **201** (2 Gradle tasks skipped, no `@Ignore`) | Gated on every CI run |
 
 Notable guards: `FormalEdgeCaseTest` (hint invariance over a dense grid, undefined-domain, blank-platform, truncation burn-in), `EditorStatePurityTest` (asserts no `android.*` in the state files), `StringResourceParityTest` (EN/ZH key + placeholder parity).
 
@@ -199,7 +199,7 @@ real captures, so **`PostSession` measures chrome once for the session**.
 | `core/ChromeDetector.kt` | `detect()` only: bottom via pinned rows, conditional max; per-frame edge-density detection was removed | **consensus — only API** |
 | `core/LongComposer.kt` | `compose(..., chromePerFrame: List<Chrome>)` overload exists and is used, fed uniform values | available, not per-frame |
 | `core/RangeEditor.kt` | Consensus measurement, plus `cropBreaksOverlap` honouring `SuspectedMissingScreen` | **production** |
-| `core/ChromeDetectorTest.kt` | 120 static bar, blank post, no-chrome, paragraph-gap; the dynamic 180/80 case is documented in ALGORITHM §6, not a test | done |
+| `core/ChromeDetectorTest.kt` | 120 static bar, blank post, no-chrome, paragraph-gap; dynamic 180/80 documented in ALGORITHM §6; `the floating composer is not measured` pins the composer limitation (`bottom == 0`) | done |
 
 ### Why it was pulled from production
 

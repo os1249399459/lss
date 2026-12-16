@@ -1,6 +1,6 @@
 # LongShot — System Architecture
 
-For an engineer who wants to change or extend the app. Describes the code at v1.1.0 (200 passing tests after the dead-code cleanup). Paths are relative to the repo root; `:core`
+For an engineer who wants to change or extend the app. Describes the code at v1.1.0 (201 passing tests after the dead-code cleanup and the composer characterization test). Paths are relative to the repo root; `:core`
 always means `longshot/core/src/main/kotlin/dev/longshot/core/`.
 
 ---
@@ -221,24 +221,28 @@ The known limitation behind `bottom_ui_hint`: `ChromeDetector.detect()` returns 
 when frames disagree about the bottom bar (the floating composer), and the engine
 then refuses to crop. It never guesses. Per-frame edge-density detection was
 attempted and **removed**; no `detectPerFrame`, `@ExperimentalChromeDetection`
-or `@Ignore` exists in the tree. See `docs/ALGORITHM.md` §6.
+or `@Ignore` exists in the tree. The limitation is pinned by a characterization
+test (`ChromeDetectorTest` `the floating composer is not measured`): if
+`detect(...).bottom` ever becomes non-zero for a redrawn composer pair, the
+"refuses to guess" contract is invalidated and it must be re-validated on device
+before shipping that change. See `docs/ALGORITHM.md` §6.
 
 ---
 
 ## 7. Testing Strategy
 
-### 7.1 Inventory — 200 tests, 2 Gradle tasks skipped, no `@Ignore`
+### 7.1 Inventory — 201 tests, 2 Gradle tasks skipped, no `@Ignore`
 
 | Module | Files | `@Test` |
 |---|---|---|
-| `:core` | `longshot/core/src/test/kotlin/dev/longshot/core/*.kt` | **169** |
+| `:core` | `longshot/core/src/test/kotlin/dev/longshot/core/*.kt` | **170** |
 | `:app` | `longshot/app/src/test/kotlin/dev/longshot/ui/*.kt` | **31** |
 
-`:core` per file (169): `SyntheticHarnessTest` 18, `FunctionalChecklistTest` 16, `TolerantStitcherTest` 16, `RangeEditorTest` 15,
+`:core` per file (170): `SyntheticHarnessTest` 18, `FunctionalChecklistTest` 16, `TolerantStitcherTest` 16, `RangeEditorTest` 15,
 `FormalEdgeCaseTest` 11, `IdentityGateTest` 11, `LongComposerTest` 11,
 `OverlapMatcherTest` 10, `PostSessionTest` 10, `FallbackMatcherTest` 7,
 `CaptureSessionTest` 7, `ContentPolicyGateTest` 7, `DecodeBudgetTest` 7,
-`CaptureOrderTest` 6, `ChromeDetectorTest` 6, `PlannerTest` 6,
+`CaptureOrderTest` 6, `ChromeDetectorTest` 7, `PlannerTest` 6,
 `GoldenRealCaptureTest` 5.
 
 `:app` (31): `EditorFlowE2ETest` 9 (Robolectric), `StringResourceParityTest` 9,
@@ -248,7 +252,7 @@ CI: `.github/workflows/build-longshot.yml` runs `gradle assembleRelease` for `v*
 tags and `gradle assembleDebug` for branches; **`longshot/app/build.gradle.kts`
 hooks `:core:test` and `:app:testDebugUnitTest` into `assembleDebug` and
 `assembleRelease`** (`tasks.matching { ... }.configureEach { dependsOn(...) }`).
-CI reads `BUILD SUCCESSFUL`, 200 PASSED, 0 FAILED; the only SKIPPED lines are Gradle's
+CI reads `BUILD SUCCESSFUL`, 201 PASSED, 0 FAILED; the only SKIPPED lines are Gradle's
 `checkKotlinGradlePluginConfigurationErrors` task markers for `:core` and `:app`.
 
 ### 7.2 What each layer proves
